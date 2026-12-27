@@ -54,6 +54,8 @@ async function setup(page: Page, empty = false) {
       state.reads++
       return r.fulfill({ json: { environments, items: state.items } })
     }
+    if (path === '/projects/product/task-capabilities' && req.method() === 'GET')
+      return r.fulfill({ json: { workspace: false, attachments: false } })
     expect(['/workers', '/projects/old/tasks', '/projects/product/tasks']).toContain(path)
     return r.fulfill({ json: { items: [], cursor: 'p0', nextCursor: null } })
   })
@@ -323,7 +325,13 @@ test('repository · revoked publishing scope is visible before a new task', asyn
   const state = await setup(page)
   state.items = [{ ...profile, ...remote, projectId: 'old', revision: 2 }]
   await page.route('**/api/v1/repository-profiles', (r) =>
-    r.fulfill({ json: { environments, accesses: accesses.map((a) => ({...a, canPublish: false})), items: state.items } }),
+    r.fulfill({
+      json: {
+        environments,
+        accesses: accesses.map((a) => ({ ...a, canPublish: false })),
+        items: state.items,
+      },
+    }),
   )
   await button(page, 'Репозитории проектов').click()
   await expect(page.getByRole('alert')).toContainText('Публикация отключена')

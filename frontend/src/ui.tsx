@@ -10,6 +10,7 @@ import {
   CircleX,
   Clock3,
   Eye,
+  GitCommitHorizontal,
   LockKeyhole,
   RefreshCw,
   X,
@@ -21,8 +22,10 @@ export const states = {
   running: ['В работе', CircleDotDashed, 'iris'],
   queued: ['В очереди', Clock3, 'blue'],
   pending: ['К выполнению', CircleDashed, 'muted'],
+  awaiting: ['Ожидает проверки', Clock3, 'blue'],
   blocked: ['Заблокировано', LockKeyhole, 'orange'],
   review: ['На проверке', Eye, 'orange'],
+  verified: ['Проверено и закоммичено', GitCommitHorizontal, 'green'],
   failed: ['Ошибка', CircleX, 'red'],
   done: ['Готово', CircleCheck, 'green'],
   cancelled: ['Отменено', CirclePause, 'muted'],
@@ -41,7 +44,7 @@ export const phases = {
 }
 export const active = (status: string) =>
   ['preparing', 'running', 'verifying', 'waiting', 'delivering'].includes(status)
-export function Badge({ status }: { status: Task['status'] }) {
+export function Badge({ status }: { status: Task['status'] | 'awaiting' }) {
   const [title, Icon, color] = states[status]
   return (
     <span className={s.badge} data-color={color}>
@@ -83,6 +86,9 @@ export const clock = (date: string) => new Date(date).toLocaleTimeString('ru-RU'
 export function ErrorBox({ error, retry }: { error: Error; retry?: () => void }) {
   const code = error instanceof Problem ? error.code : ''
   const messages: Record<string, string> = {
+    upload_expired: 'Срок привязки файла истёк. Загрузите файл заново.',
+    project_upload_quota: 'За 24 часа можно загрузить до 512 файлов и 128 МиБ на проект.',
+    unsupported: 'Возможность не подключена',
     forbidden: 'Нет доступа',
     unauthenticated: 'Требуется вход',
     revision_conflict: 'Карточка изменилась',
@@ -96,7 +102,11 @@ export function ErrorBox({ error, retry }: { error: Error; retry?: () => void })
     cursor_expired: 'Срок снимка истёк',
   }
   const msg =
-    code === 'forbidden' || code === 'unauthenticated' || error.message === code
+    (code === 'invalid_dependency' && !error.message.startsWith('Цикл ожидания ')) ||
+    ['upload_expired', 'project_upload_quota', 'unsupported', 'forbidden', 'unauthenticated'].includes(
+      code,
+    ) ||
+    error.message === code
       ? (messages[code] ?? error.message)
       : error.message
   return (

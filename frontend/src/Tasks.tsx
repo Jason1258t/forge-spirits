@@ -15,7 +15,11 @@ import {
 } from 'lucide-react'
 import { reconcileAttempt, sameAttempt } from './attempt'
 import { api } from './api'
-import { Problem, type Attempt, type S, type Task, type Worker } from './types'
+import { Editor, useRefresh, completedNote } from './TaskEditor'
+export { Editor } from './TaskEditor'
+import { About } from './TaskDetail'
+import { newest, number, stage, waitingFor } from './taskWorkspace'
+import { type Attempt, type S, type Task, type Worker } from './types'
 import { Badge, Connection, ErrorBox, Loading, Modal, phases, Select, states } from './ui'
 import { Report } from './Report'
 import { Session } from './Session'
@@ -39,8 +43,15 @@ export function TaskList({
 
   const visible = items.filter(
     (t) =>
-      (!filter || t.status === filter) &&
-      [t.taskId, t.fields.title, t.fields.description]
+      (!filter || stage(t, items) === filter) &&
+      [
+        t.taskId,
+        number(t),
+        t.fields.title,
+        t.fields.description,
+        t.workspace?.details.feature?.title,
+        t.workspace?.details.tags?.join(' '),
+      ]
         .join(' ')
         .toLowerCase()
         .includes(query.toLowerCase()),
@@ -83,9 +94,9 @@ export function TaskList({
       </label>
       {link.status !== 'На связи' && <Connection label="Задачи" link={link} />}
       <div className={s.groups}>
-        {(Object.keys(states) as Task['status'][]).map((status) => {
+        {(Object.keys(states) as (keyof typeof states)[]).map((status) => {
           const group = visible
-            .filter((t) => t.status === status)
+            .filter((t) => stage(t, items) === status)
             .sort((a, b) => b.taskId.localeCompare(a.taskId, undefined, { numeric: true }))
           const [label, Icon, color] = states[status]
           return group.length ? (
@@ -103,8 +114,21 @@ export function TaskList({
                   className={s.task}
                   onClick={() => open(t.taskId)}
                 >
-                  <code>{t.taskId}</code>
+                  <code title={t.taskId}>{number(t)}</code>
                   <span>{t.fields.title}</span>
+                  {t.workspace && (
+                    <small>
+                      P{t.workspace.details.priority}{' '}
+                      {t.workspace.details.checklist?.length
+                        ? ' · ' +
+                          t.workspace.details.checklist.filter((x) => x.checked).length +
+                          '/' +
+                          t.workspace.details.checklist.length
+                        : ''}{' '}
+                      {t.workspace.details.feature ? ' · ' + t.workspace.details.feature.title : ''}
+                    </small>
+                  )}
+                  {waitingFor(t, items) && <small data-color="orange">{waitingFor(t, items)}</small>}
                 </button>
               ))}
             </details>
@@ -127,205 +151,6 @@ export function TaskList({
         )}
       </div>
     </aside>
-  )
-}
-function useRefresh(p: string) {
-  const qc = useQueryClient()
-  return (t?: Task) => {
-    if (t) qc.setQueryData(['task', p, t.taskId], t)
-    void qc.invalidateQueries({ queryKey: ['tasks', p] })
-  }
-}
-const completedNote = 'Завершённую задачу нельзя изменить. Для новых требований создайте задачу.'
-
-export function Editor({
-  p,
-  t,
-  items,
-  done,
-  close,
-}: {
-  p: string
-  t?: Task
-  items: Task[]
-  done: (t: Task) => void
-  close: () => void
-}) {
-  const [base, setBase] = useState(t)
-  const [title, name] = useState(t?.fields.title ?? '')
-  const [description, describe] = useState(t?.fields.description ?? '')
-  const [criteria, check] = useState(t?.fields.criteria.join('\n') ?? '')
-  const [deps, depend] = useState(t?.fields.dependsOn ?? [])
-  const refresh = useRefresh(p)
-  const save = useMutation({
-    mutationFn: () =>
-      api.save(
-        p,
-        {
-          title: title.trim(),
-          description,
-          criteria: criteria
-            .split('\n')
-            .map((v) => v.trim())
-            .filter(Boolean),
-          dependsOn: deps,
-        },
-        base,
-      ),
-    onSuccess: (v) => {
-      refresh(v)
-      done(v)
-    },
-  })
-  const reload = useMutation({
-    mutationFn: () => api.task(p, t!.taskId),
-    onSuccess: (v) => {
-      setBase(v)
-      refresh(v)
-      save.reset()
-    },
-  })
-  const oversized = criteria.split('\n').some((x) => x.length > 1024)
-  const completed = base?.status === 'done'
-  const conflict = save.error instanceof Problem && save.error.code === 'revision_conflict'
-  return (
-    <Modal
-      title={t ? 'Изменить ' + t.taskId : 'Новая задача'}
-      close={() => {
-        if (!save.isPending) close()
-      }}
-    >
-      <form
-        className={s.form}
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!completed && !save.isPending && !oversized && !conflict && title.trim()) save.mutate()
-        }}
-      >
-        <fieldset disabled={save.isPending}>
-          <label>
-            Название
-            <input
-              autoFocus
-              required
-              maxLength={512}
-              value={title}
-              onChange={(e) => name(e.target.value)}
-            />
-          </label>
-          <label>
-            Описание
-            <textarea
-              rows={3}
-              maxLength={16384}
-              value={description}
-              onChange={(e) => describe(e.target.value)}
-            />
-          </label>
-          <label>
-            Критерии приёмки
-            <textarea
-              rows={3}
-              placeholder="Каждый критерий с новой строки"
-              value={criteria}
-              onChange={(e) => check(e.target.value)}
-            />
-          </label>
-          {oversized && (
-            <span role="alert" data-color="red">
-              Один критерий может содержать до 1024 символов.
-            </span>
-          )}
-          <details>
-            <summary>
-              Зависимости · {deps.length}
-              <ChevronDown />
-            </summary>
-            <div className={s.deps}>
-              {items
-                .filter((x) => x.taskId !== t?.taskId)
-                .map((x) => (
-                  <label key={x.taskId}>
-                    <input
-                      type="checkbox"
-                      checked={deps.includes(x.taskId)}
-                      onChange={(e) =>
-                        depend(
-                          e.target.checked ? [...deps, x.taskId] : deps.filter((d) => d !== x.taskId),
-                        )
-                      }
-                    />
-                    {x.taskId} · {x.fields.title}
-                  </label>
-                ))}
-            </div>
-          </details>
-        </fieldset>
-        {save.error && <ErrorBox error={save.error} />}
-        {conflict && (
-          <button type="button" disabled={reload.isPending} onClick={() => reload.mutate()}>
-            Перечитать версию, сохранив черновик
-          </button>
-        )}
-        {reload.error && <ErrorBox error={reload.error} />}
-        {reload.data && (
-          <div className={s.notice}>
-            Текущая версия {base!.revision} · {base!.fields.title}
-            <p>{base!.fields.description}</p>
-            {base!.fields.criteria.join(' · ')}
-            <p>Зависимости · {base!.fields.dependsOn.join(', ') || 'нет'}</p>
-            {completed ? completedNote : 'Сохранение заменит эту версию вашим текстом.'}
-          </div>
-        )}
-        <div className={s.end}>
-          <button disabled={save.isPending} type="button" onClick={close}>
-            Отмена
-          </button>
-          <button
-            className={s.primary}
-            disabled={completed || conflict || save.isPending || !title.trim() || oversized}
-          >
-            {t ? 'Сохранить' : 'Создать задачу'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  )
-}
-function About({ t, open, a }: { t: Task; open: (id: string) => void; a?: Attempt }) {
-  return (
-    <div className={s.content}>
-      <h3>Описание</h3>
-      {t.fields.description || 'Без описания'}
-      <h3>Критерии приёмки</h3>
-      {t.fields.criteria.length ? (
-        <ul>
-          {t.fields.criteria.map((x, i) => (
-            <li key={i}>{x}</li>
-          ))}
-        </ul>
-      ) : (
-        'Не заданы'
-      )}
-      <h3>Зависимости</h3>
-      <div className={s.flex}>
-        {t.fields.dependsOn.map((x) => (
-          <button className={s.outline} key={x} onClick={() => open(x)}>
-            {x}
-          </button>
-        ))}
-        {!t.fields.dependsOn.length && 'Нет зависимостей'}
-      </div>
-      <small>
-        Ревизия {t.revision} · Поколение очереди {t.generation}
-      </small>
-      {a && (
-        <small>
-          Попытка {a.attemptId} · Ревизия задачи {a.taskRevision} · Поколение {a.generation} ·{' '}
-          {phases[a.status]}
-        </small>
-      )}
-    </div>
   )
 }
 export function Detail({
@@ -353,12 +178,7 @@ export function Detail({
     queryFn: async ({ queryKey }) => {
       const current = await api.task(p, id)
       const last = qc.getQueryData<Task>(queryKey)
-      return last &&
-        last.projectId === current.projectId &&
-        last.taskId === current.taskId &&
-        BigInt(last.revision) > BigInt(current.revision)
-        ? last
-        : current
+      return newest(last, current)
     },
   })
   const key = (a: Attempt) => a.workerId + '/' + a.attemptId
@@ -410,7 +230,7 @@ export function Detail({
   const observed = w ?? (workers.length === 1 && !a ? workers[0] : undefined)
   const waiting =
     task.data &&
-    ['running', 'review', 'done', 'failed', 'cancelled'].includes(task.data.status) &&
+    ['running', 'review', 'verified', 'done', 'failed', 'cancelled'].includes(task.data.status) &&
     (!list.length || list[0].generation < task.data.generation)
   const { refetch: readAttempts } = attempts
   useEffect(() => {
@@ -461,8 +281,8 @@ export function Detail({
             <button className={s.back} aria-label="К списку" onClick={back}>
               <ArrowLeft />
             </button>
-            <code>{t.taskId}</code>
-            <Badge status={t.status} />
+            <code title={t.taskId}>{number(t)}</code>
+            <Badge status={stage(t, items)} />
             <span className={s.spacer} />
             {['pending', 'failed'].includes(t.status) && (
               <button disabled={queue.isPending} className={s.primary} onClick={() => queue.mutate(t)}>
@@ -472,12 +292,20 @@ export function Detail({
             <button
               aria-label="Изменить"
               aria-describedby={t.status === 'done' ? 'completed-note' : undefined}
-              disabled={t.status === 'running' || t.status === 'done'}
+              disabled={['running', 'verified', 'cancelled', 'done'].includes(t.status)}
               onClick={() => editing(t)}
             >
               <Pencil />
             </button>
-            <button aria-label="Удалить" disabled={t.status === 'running'} onClick={() => deleting(t)}>
+            <button
+              aria-label="Удалить"
+              disabled={
+                t.workspace
+                  ? t.status !== 'pending' || t.workspace.version !== 0
+                  : ['running', 'verified'].includes(t.status)
+              }
+              onClick={() => deleting(t)}
+            >
               <Trash2 />
             </button>
           </div>
@@ -538,7 +366,7 @@ export function Detail({
         {visible === 'about' ? (
           <>
             {attempts.error && <ErrorBox error={attempts.error} retry={attempts.refetch} />}
-            <About t={t} open={open} a={a} />
+            <About t={t} items={items} open={open} a={a} />
           </>
         ) : failure ? (
           <ErrorBox

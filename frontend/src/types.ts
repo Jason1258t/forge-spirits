@@ -29,6 +29,9 @@ export type Write = {
   body?:
     | import('./repository').RepositoryInput
     | S['TaskFields']
+    | S['TaskEdit']
+    | S['TaskFullCreate']
+    | { name: string; purpose: string; sha256: string; sizeBytes: number }
     | S['ArchiveInput']
     | S['QueueRequest']
     | S['CommandRequest']

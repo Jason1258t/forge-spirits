@@ -317,6 +317,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{projectId}/task-capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Task workspace v1 and staging support for this project. A write still needs authorization. */
+        get: operations["taskCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectId}/task-uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stage immutable private bytes for this actor and project. Retry an interrupted request with the same headers, key and body. Linking is a separate task edit. */
+        post: operations["uploadTaskAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectId}/tasks/{taskId}/attachments/{artifactId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadTaskAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectId}/tasks/{taskId}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["amendTask"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectId}/tasks/full": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Atomically create a pending task with its plan, feature membership and all staged attachments. No partial task is visible if validation fails. */
+        post: operations["createFullTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{projectId}/tasks": {
         parameters: {
             query?: never;
@@ -764,8 +847,179 @@ export interface components {
             revision: string;
             generation: number;
             /** @enum {string} */
-            status: "pending" | "queued" | "running" | "blocked" | "review" | "done" | "failed" | "cancelled" | "unknown";
+            status: "pending" | "queued" | "running" | "blocked" | "review" | "verified" | "done" | "failed" | "cancelled" | "unknown";
             fields: components["schemas"]["TaskFields"];
+            workspace?: components["schemas"]["TaskWorkspace"];
+        };
+        TaskCapabilities: {
+            workspace: boolean;
+            attachments: boolean;
+            fullCreate?: boolean;
+        };
+        /** @description Ordered feature members share a branch and policy. Only the previous feature member may satisfy the implementation milestone. Every dependsOn link still requires done. */
+        TaskFeature: {
+            id: string;
+            title: string;
+            branch: string;
+            /** @enum {string} */
+            policy: "together" | "sequential" | "immediate";
+            position: number;
+            size: number;
+        };
+        TaskItem: {
+            id: string;
+            text: string;
+            checked: boolean;
+            evidence: string;
+        };
+        TaskMark: {
+            id: string;
+            text: string;
+            checked: boolean;
+            evidence: string;
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            removed: boolean;
+        };
+        TaskDocument: {
+            id: string;
+            /** @enum {string} */
+            kind: "plan" | "document";
+            title: string;
+            body: string;
+            stages: string[] | null;
+        };
+        TaskEdition: {
+            id: string;
+            /** @enum {string} */
+            kind: "plan" | "document";
+            title: string;
+            body: string;
+            stages: string[] | null;
+            version: number;
+            actor: string;
+            /** Format: date-time */
+            at: string;
+        };
+        TaskAttachment: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            purpose: "input" | "diagnostic";
+            mediaType: string;
+            sha256: string;
+            sizeBytes: number;
+        };
+        TaskNote: {
+            kind: string;
+            text: string;
+            orderId?: string;
+            attemptId?: string;
+            documentId?: string;
+            attachmentId?: string;
+            evidence?: string;
+        };
+        TaskEntry: {
+            kind: string;
+            text: string;
+            orderId: string;
+            attemptId: string;
+            documentId: string;
+            attachmentId: string;
+            evidence: string;
+            sequence: number;
+            actor: string;
+            /** Format: date-time */
+            at: string;
+        };
+        TaskDetails: {
+            kind: string;
+            area: string;
+            priority: number;
+            assignee: string;
+            due: string;
+            branch: string;
+            repository: string;
+            sourceUrl: string;
+            constraints: string;
+            autonomous: boolean | null;
+            tags: string[] | null;
+            related: string[] | null;
+            checklist: components["schemas"]["TaskItem"][] | null;
+            documents: components["schemas"]["TaskDocument"][] | null;
+            planId: string;
+            feature: components["schemas"]["TaskFeature"] | null;
+            orders: string[] | null;
+        };
+        TaskImplementation: {
+            authority: string;
+            projectId: string;
+            taskId: string;
+            attemptId: string;
+            workerId: string;
+            generation: number;
+            revision: number;
+            base: string;
+            commit: string;
+            tree: string;
+            sha256: string;
+            verification: string;
+            reportId: string;
+            planId: string;
+            planVersion: number;
+            inputAttemptId?: string;
+            inputGeneration?: number;
+            inputRevision?: number;
+        };
+        TaskOrderResult: {
+            id: string;
+            attemptId: string;
+            commit: string;
+            operationId: string;
+            environment: string;
+            artifactSHA256: string;
+            tip: string;
+            evidence: string;
+        };
+        /** @description Journal, mark history and document editions are omitted as null on list pages. Read the task for full context. */
+        TaskWorkspace: {
+            version: number;
+            number: string;
+            author: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            details: components["schemas"]["TaskDetails"];
+            history: components["schemas"]["TaskEdition"][] | null;
+            marks: components["schemas"]["TaskMark"][] | null;
+            journal: components["schemas"]["TaskEntry"][] | null;
+            attachments: components["schemas"]["TaskAttachment"][] | null;
+            implementation: components["schemas"]["TaskImplementation"] | null;
+            receipts: components["schemas"]["TaskOrderResult"][] | null;
+            deployment?: components["schemas"]["TaskOrderResult"];
+            archived: boolean;
+        };
+        TaskFullCreate: {
+            /** @constant */
+            version: 0;
+            fields: components["schemas"]["TaskFields"];
+            details: components["schemas"]["TaskDetails"];
+            attachments?: components["schemas"]["TaskAttachment"][];
+        };
+        /** @description Version is the observed workspace version or zero when absent. Supply the task revision separately in If-Match. Only include sections being changed. */
+        TaskEdit: {
+            version: number;
+            fields?: components["schemas"]["TaskFields"];
+            details?: components["schemas"]["TaskDetails"];
+            note?: components["schemas"]["TaskNote"];
+            attachment?: components["schemas"]["TaskAttachment"];
+            attachments?: components["schemas"]["TaskAttachment"][];
+            detachIds?: string[];
+            detach?: string;
+            cancel?: boolean;
+            revoke?: boolean;
         };
         QueueRequest: {
             expectedRevision: string;
@@ -1541,6 +1795,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    taskCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Installed extensions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCapabilities"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadTaskAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description UTF-8 filename encoded with encodeURIComponent. */
+                "X-File-Name": string;
+                "X-File-Purpose": "input" | "diagnostic";
+                "X-File-SHA256": string;
+            };
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Verified upload metadata for an amendTask request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskAttachment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadTaskAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                taskId: string;
+                artifactId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private verified bytes, download only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    amendTask: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                projectId: string;
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskEdit"];
+            };
+        };
+        responses: {
+            /** @description TaskService result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createFullTask: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskFullCreate"];
+            };
+        };
+        responses: {
+            /** @description TaskService result for this intent */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
                 };
             };
             default: components["responses"]["Error"];

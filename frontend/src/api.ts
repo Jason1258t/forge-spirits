@@ -69,7 +69,11 @@ export const http: Transport = {
     if (write && path === repositories && response.status !== 200)
       throw new Problem('outcome_unknown', 'Нет подтверждения привязки')
     if (response.status === 204) return
-    return /^\/workers\/[^/]+\/artifacts\/[^/]+\/content$/.test(path) ? response.blob() : response.json()
+    return /^\/(?:workers\/[^/]+\/artifacts|projects\/[^/]+\/tasks\/[^/]+\/attachments)\/[^/]+\/content$/.test(
+      path,
+    )
+      ? response.blob()
+      : response.json()
   },
   listen(scope, after, emit, close) {
     const url = new URL('/api/v1/events', location.href)
@@ -133,6 +137,7 @@ export async function send<T>(
   write: Write,
   adapter?: Transport,
   verify?: (result: T) => void,
+  requireExisting = false,
 ): Promise<T> {
   const hash = await crypto.subtle.digest(
     'SHA-256',
@@ -140,6 +145,8 @@ export async function send<T>(
   )
   const slot = intentPrefix + Array.from(new Uint8Array(hash)).join('.')
   const saved = localStorage.getItem(slot)
+  if (requireExisting && !saved)
+    throw new Problem('outcome_unknown', 'Нет ключа операции. Сверьте карточку в списке задач.')
   const { key, at } = saved ? JSON.parse(saved) : { key: crypto.randomUUID(), at: Date.now() }
   if (Date.now() - at >= 86400000)
     throw new Error('Ключ старше суток. Сверьте результат с администратором перед новой записью.')
@@ -337,6 +344,61 @@ export const api = {
     }),
   projects: () => pages<S['ProjectPage']>('/projects'),
   workers: () => pages<S['WorkerPage']>('/workers'),
+  capabilities: (p: string) => read<S['TaskCapabilities']>('/projects/' + id(p) + '/task-capabilities'),
+  attachment: (t: Task, file: string) =>
+    read<Blob>(task(t.projectId, t.taskId) + '/attachments/' + id(file) + '/content'),
+  createFull: (
+    project: string,
+    fields: S['TaskFields'],
+    details: S['TaskDetails'],
+    attachments: S['TaskAttachment'][],
+    replay: boolean,
+  ) =>
+    send<Task>(
+      tasks(project) + '/full',
+      { method: 'POST', body: { version: 0, fields, details, attachments } },
+      undefined,
+      (result) => {
+        if (
+          !result?.taskId ||
+          result.projectId !== project ||
+          result.status !== 'pending' ||
+          !result.workspace ||
+          result.workspace.version < 1 ||
+          result.fields.title !== fields.title ||
+          (result.workspace.attachments?.length ?? 0) !== attachments.length ||
+          attachments.some(
+            (file) =>
+              !result.workspace?.attachments?.some((a) => a.id === file.id && a.sha256 === file.sha256),
+          )
+        )
+          throw new Error('Создание полной карточки не подтверждено')
+      },
+      replay,
+    ),
+  amend: (t: Task, change: Omit<S['TaskEdit'], 'version'>, replay = false) => {
+    const version = t.workspace?.version ?? 0
+    return send<Task>(
+      task(t.projectId, t.taskId) + '/workspace',
+      {
+        method: 'PUT',
+        body: { ...change, version },
+        revision: t.revision,
+      },
+      undefined,
+      (result) => {
+        if (
+          result?.taskId !== t.taskId ||
+          result.projectId !== t.projectId ||
+          !result.workspace ||
+          result.workspace.version <= version ||
+          BigInt(result.revision) < BigInt(t.revision)
+        )
+          throw new Error('Нет подтверждения изменения задачи')
+      },
+      replay,
+    )
+  },
   tasks: (p: string) => pages<S['TaskPage']>(tasks(p)),
   task: (p: string, t: string) => read<Task>(task(p, t)),
   attempts: (p: string, t: string) => pages<S['AttemptPage']>(task(p, t) + '/attempts'),
