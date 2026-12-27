@@ -30,6 +30,7 @@ type Task struct {
 	Fields               Fields
 	Revision, Generation uint64
 	Status               string
+	Workspace            *Workspace `json:"Workspace,omitempty"`
 }
 
 // PageToken is for paging a fixed snapshot. Cursor is for subscribing after it.
@@ -87,7 +88,10 @@ type Grant struct {
 	Fence      string
 	ValidUntil time.Time
 }
-type Outcome struct{ Status, ReportID string }
+type Outcome struct {
+	Status, ReportID string
+	Proof            string `json:"Proof,omitempty"`
+}
 type Execution interface {
 	Acquire(context.Context, Write, Claim) (Grant, error)
 	Renew(context.Context, Write, Grant) (Grant, error)

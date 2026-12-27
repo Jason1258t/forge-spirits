@@ -96,11 +96,6 @@ func (s *Store) Finish(ctx context.Context, w t.Write, g t.Grant, o t.Outcome) (
 		if e = check(ctx, tx, g); e != nil {
 			return
 		}
-		switch o.Status {
-		case "done", "review", "failed", "cancelled":
-		default:
-			return v, t.ErrState
-		}
 		if !id.MatchString(o.ReportID) {
 			return v, ErrInvalid
 		}
@@ -109,31 +104,15 @@ func (s *Store) Finish(ctx context.Context, w t.Write, g t.Grant, o t.Outcome) (
 			return
 		}
 		v = c[g.TaskID]
-		if v.Status != "running" || v.Generation != g.Generation || v.Revision != g.ExpectedRevision+1 {
-			return v, t.ErrState
+		if v, e = t.ApplyFinish(c, v, g, o, s.authority); e != nil {
+			return t.Task{}, e
 		}
 		b, _ := json.Marshal(o)
 		if _, e = tx.Exec("UPDATE grants SET outcome=? WHERE attempt=?", b, g.AttemptID); e != nil {
 			return
 		}
-		v.Status = o.Status
 		v.Revision++
-		if e = c.persist(tx, v, false); e != nil {
-			return
-		}
-		// Only an explicit retry can turn a failed prerequisite into done.
-		if o.Status == "done" {
-			for _, child := range c {
-				if child.Status == "blocked" && c.ready(child) {
-					child.Status = "queued"
-					child.Revision++
-					if e = c.persist(tx, child, false); e != nil {
-						return
-					}
-				}
-			}
-		}
-		return
+		return v, c.publish(tx, v)
 	})
 }
 func (s *Store) Lookup(ctx context.Context, k t.Key, generation uint64, attempt string) (t.Resolution, error) {

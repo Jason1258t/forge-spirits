@@ -20,6 +20,12 @@ import (
 // PostgreSQL has completed the implicit transaction (ReadyForQuery), then
 // disconnect without delivering the result to pgx.
 func loseReply(t *testing.T, dsn string) (string, *atomic.Bool) {
+	return loseCommitReply(t, dsn, false)
+}
+
+// A workspace transition spans two statements in an explicit transaction.
+// Drop COMMIT itself, after both RPC responses reached the adapter.
+func loseCommitReply(t *testing.T, dsn string, explicit bool) (string, *atomic.Bool) {
 	dir, err := os.MkdirTemp("/tmp", "forgepg-relay-")
 	must(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
@@ -55,7 +61,7 @@ func loseReply(t *testing.T, dsn string) (string, *atomic.Bool) {
 			if _, err := io.ReadFull(back, data); err != nil {
 				return
 			}
-			if armed.Load() && header[0] == 'D' {
+			if armed.Load() && ((!explicit && header[0] == 'D') || (explicit && header[0] == 'C' && string(data) == "COMMIT\x00")) {
 				drop = true
 			}
 			if drop {
@@ -160,5 +166,56 @@ func TestConcurrentRetries(t *testing.T) {
 	must(t, err)
 	if len(list.Items) != 1 {
 		t.Fatal(list)
+	}
+}
+
+func TestAmendCommitReplyLost(t *testing.T) {
+	ctx := t.Context()
+	dsn := cluster(t)
+	proxy, armed := loseCommitReply(t, dsn, true)
+	db, err := taskpg.Open(ctx, proxy)
+	must(t, err)
+	defer db.Close()
+	_, err = db.RegisterProject(ctx, intent("init"), "site", "")
+	must(t, err)
+	task, err := db.Create(ctx, intent("new"), "site", ts.Fields{Title: "before upgrade"})
+	must(t, err)
+	// Reapply the migration over existing v1 records before and after the edit.
+	must(t, taskpg.Migrate(ctx, dsn))
+	edit := ts.Edit{Note: &ts.Note{Kind: "observation", Text: "Warm-up takes 20 s"}}
+	armed.Store(true)
+	_, err = db.Amend(ctx, intent("edit"), task.Key, task.Revision, edit)
+	if !errors.Is(err, ts.ErrUnknown) || armed.Load() {
+		t.Fatalf("expected unknown after commit, got %v", err)
+	}
+	must(t, taskpg.Migrate(ctx, dsn))
+	reopened, err := taskpg.Open(ctx, dsn)
+	must(t, err)
+	defer reopened.Close()
+	result, err := reopened.Get(ctx, task.Key)
+	must(t, err)
+	if result.Workspace == nil || result.Workspace.Version != 1 || len(result.Workspace.Journal) != 1 || result.Workspace.Journal[0].Note != *edit.Note {
+		t.Fatalf("missing committed note: %+v", result.Workspace)
+	}
+	before, err := reopened.List(ctx, "site", ts.Page{})
+	must(t, err)
+	receipt, err := reopened.LookupWorkspace(ctx, intent("edit"), task.Key, task.Revision, edit)
+	must(t, err)
+	if receipt.Workspace == nil || receipt.Workspace.Version != 1 || receipt.Workspace.Journal[0] != result.Workspace.Journal[0] {
+		t.Fatal("missing receipt after restart")
+	}
+	replay, err := reopened.Amend(ctx, intent("edit"), task.Key, task.Revision, edit)
+	must(t, err)
+	if replay.Workspace.Version != 1 || replay.Workspace.Journal[0] != result.Workspace.Journal[0] {
+		t.Fatal("receipt changed")
+	}
+	edit.Note.Text = "changed"
+	if _, err := reopened.Amend(ctx, intent("edit"), task.Key, task.Revision, edit); !errors.Is(err, ts.ErrKeyReuse) {
+		t.Fatal(err)
+	}
+	after, err := reopened.List(ctx, "site", ts.Page{})
+	must(t, err)
+	if before.Cursor != after.Cursor {
+		t.Fatal("replay changed event stream")
 	}
 }

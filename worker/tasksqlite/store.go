@@ -30,6 +30,7 @@ type Store struct {
 }
 
 var _ t.TaskService = (*Store)(nil)
+var _ t.WorkspaceCreator = (*Store)(nil)
 var id = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 // Retain the package names for existing callers.
@@ -58,6 +59,19 @@ func Open(path string) (*Store, error) {
  CREATE INDEX IF NOT EXISTS journal ON changes(project,seq);
  CREATE TABLE IF NOT EXISTS intents(actor TEXT, k TEXT, fingerprint BLOB, result BLOB, PRIMARY KEY(actor,k));
  CREATE TABLE IF NOT EXISTS grants(attempt TEXT PRIMARY KEY, data BLOB, outcome BLOB);
+ -- A pre-workspace binary rewrites every card on any project write.
+ -- Reject a lossy downgrade instead of silently dropping journals and proofs.
+ CREATE TRIGGER IF NOT EXISTS preserve_workspaces
+ BEFORE UPDATE OF cards ON projects
+ WHEN EXISTS (
+   SELECT 1 FROM json_each(CAST(OLD.cards AS TEXT)) AS c
+   WHERE json_type(c.value,'$.Workspace') = 'object'
+    AND NOT (json_extract(c.value,'$.Status') = 'pending'
+      AND json_extract(c.value,'$.Workspace.version') = 0
+      AND json_type(CAST(NEW.cards AS TEXT),'$."' || c.key || '"') IS NULL)
+    AND json_type(CAST(NEW.cards AS TEXT),'$."' || c.key || '".Workspace') IS NOT 'object'
+ )
+ BEGIN SELECT RAISE(ABORT,'task workspace requires current adapter'); END;
  `)
 	s := &Store{db: db}
 	if e == nil {
@@ -182,12 +196,7 @@ func (c cards) persist(tx *sql.Tx, v t.Task, del bool) error {
 }
 
 func (c cards) ready(v t.Task) bool {
-	for _, d := range v.Fields.DependsOn {
-		if c[d].Status != "done" {
-			return false
-		}
-	}
-	return true
+	return t.Ready(c, v)
 }
 func (c cards) validate(v t.Task) error {
 	f := v.Fields
@@ -199,23 +208,15 @@ func (c cards) validate(v t.Task) error {
 			return ErrInvalid
 		}
 	}
-	seen := map[string]bool{}
-	todo := slices.Clone(f.DependsOn)
-	for len(todo) > 0 {
-		i := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
-		if i == v.TaskID || c[i].TaskID == "" {
-			return ErrDependency
-		}
-		if !seen[i] {
-			seen[i] = true
-			todo = append(todo, c[i].Fields.DependsOn...)
-		}
-	}
-	return nil
+	return t.ValidateGraph(c, v)
 }
 
 func (s *Store) edit(ctx context.Context, w t.Write, op string, k t.Key, rev uint64, f t.Fields) (t.Task, error) {
+	// Initializing a journal is transparent to replaying pre-upgrade clients.
+	initialize := op == "create-workspace"
+	if initialize {
+		op = "create"
+	}
 	return write(ctx, s, w, []any{op, k, rev, f}, func(tx *sql.Tx) (t.Task, error) {
 		c, e := load(tx, k.ProjectID)
 		if e != nil {
@@ -225,6 +226,9 @@ func (s *Store) edit(ctx context.Context, w t.Write, op string, k t.Key, rev uin
 		if op == "create" {
 			k.TaskID = "t" + rand.Text()
 			v = t.Task{Key: k, Status: "pending"}
+			if initialize {
+				v.Workspace = t.NewWorkspace(k, w.ActorID, time.Now().UTC())
+			}
 		} else if !ok {
 			return v, t.ErrNotFound
 		}
@@ -232,7 +236,7 @@ func (s *Store) edit(ctx context.Context, w t.Write, op string, k t.Key, rev uin
 			return t.Task{}, t.ErrConflict
 		}
 		// A completed prerequisite must still describe the work that passed.
-		if v.Status == "running" || (op == "replace" && v.Status == "done") {
+		if v.Status == "running" || v.Status == "verified" || (op == "replace" && (v.Status == "done" || v.Status == "cancelled")) {
 			return t.Task{}, t.ErrState
 		}
 		switch op {
@@ -241,6 +245,8 @@ func (s *Store) edit(ctx context.Context, w t.Write, op string, k t.Key, rev uin
 			if e = c.validate(v); e != nil {
 				return t.Task{}, e
 			}
+			// Include the replacement itself when resolving feature membership.
+			c[v.TaskID] = v
 			if v.Status == "queued" && !c.ready(v) {
 				v.Status = "blocked"
 			}
@@ -248,8 +254,11 @@ func (s *Store) edit(ctx context.Context, w t.Write, op string, k t.Key, rev uin
 				v.Status = "pending"
 			}
 		case "delete":
+			if v.Workspace != nil && (v.Status != "pending" || v.Workspace.Version != 0) {
+				return t.Task{}, t.ErrState
+			}
 			for _, other := range c {
-				if slices.Contains(other.Fields.DependsOn, v.TaskID) {
+				if t.References(other, v) {
 					return t.Task{}, ErrDependency
 				}
 			}
@@ -269,11 +278,18 @@ func (s *Store) edit(ctx context.Context, w t.Write, op string, k t.Key, rev uin
 			}
 		}
 		v.Revision++
+		if op == "replace" && v.Feature() != nil {
+			// A later member can change the first step's prerequisites.
+			return v, c.publish(tx, v)
+		}
 		return v, c.persist(tx, v, op == "delete")
 	})
 }
 func (s *Store) Create(ctx context.Context, w t.Write, p string, f t.Fields) (t.Task, error) {
 	return s.edit(ctx, w, "create", t.Key{ProjectID: p}, 0, f)
+}
+func (s *Store) CreateWithWorkspace(ctx context.Context, w t.Write, p string, f t.Fields) (t.Task, error) {
+	return s.edit(ctx, w, "create-workspace", t.Key{ProjectID: p}, 0, f)
 }
 func (s *Store) Replace(ctx context.Context, w t.Write, k t.Key, r uint64, f t.Fields) (t.Task, error) {
 	return s.edit(ctx, w, "replace", k, r, f)

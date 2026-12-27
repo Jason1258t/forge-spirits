@@ -30,6 +30,7 @@ type Store struct {
 }
 
 var _ t.TaskService = (*Store)(nil)
+var _ t.WorkspaceCreator = (*Store)(nil)
 
 type args = map[string]any
 
@@ -223,7 +224,7 @@ func (s *Store) List(ctx context.Context, project string, p t.Page) (out t.Tasks
 }
 
 func (s *Store) edit(ctx context.Context, w t.Write, op string, k t.Key, rev uint64, f t.Fields) (t.Task, error) {
-	if op == "create" || op == "replace" {
+	if op == "create" || op == "create-workspace" || op == "replace" {
 		if strings.TrimSpace(f.Title) == "" {
 			return t.Task{}, t.ErrInvalidRequest
 		}
@@ -243,6 +244,9 @@ func (s *Store) edit(ctx context.Context, w t.Write, op string, k t.Key, rev uin
 }
 func (s *Store) Create(ctx context.Context, w t.Write, p string, f t.Fields) (t.Task, error) {
 	return s.edit(ctx, w, "create", t.Key{ProjectID: p}, 0, f)
+}
+func (s *Store) CreateWithWorkspace(ctx context.Context, w t.Write, p string, f t.Fields) (t.Task, error) {
+	return s.edit(ctx, w, "create-workspace", t.Key{ProjectID: p}, 0, f)
 }
 func (s *Store) Replace(ctx context.Context, w t.Write, k t.Key, r uint64, f t.Fields) (t.Task, error) {
 	return s.edit(ctx, w, "replace", k, r, f)
@@ -270,7 +274,15 @@ func (s *Store) Finish(ctx context.Context, w t.Write, g t.Grant, o t.Outcome) (
 	if s.owner != "" && s.owner != g.WorkerID {
 		return t.Task{}, t.ErrState
 	}
-	return call[t.Task](ctx, s, "finish", &w, args{"project": g.ProjectID, "task": g.TaskID, "claim": g, "outcome": o})
+	arg := args{"project": g.ProjectID, "task": g.TaskID, "claim": g, "outcome": o}
+	if o.Status == "verified" {
+		return s.transition(ctx, w, "finish", arg, func(cards map[string]t.Task, _ string) (t.Task, error) {
+			v, err := t.ApplyFinish(cards, cards[g.TaskID], g, o, s.authority)
+			v.Revision++
+			return v, err
+		})
+	}
+	return call[t.Task](ctx, s, "finish", &w, arg)
 }
 
 // FailUnstarted is an optional recovery capability for the exclusive Worker.
