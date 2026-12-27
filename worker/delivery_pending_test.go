@@ -152,3 +152,53 @@ func TestDeliveryPending(t *testing.T) {
 	f.until(t, "finishing")
 	f.statuses(t, "done", "queued")
 }
+
+type transientRoot struct {
+	ts.TaskService
+	nth, calls int
+	root       string
+	failure    error
+}
+
+func (s *transientRoot) ProjectRoot(context.Context, string) (string, error) {
+	s.calls++
+	if s.calls == s.nth {
+		return "", s.failure
+	}
+	return s.root, nil
+}
+
+func TestDeliveryPendingCatalog(t *testing.T) {
+	f := pendingDelivery(t, testGate{"pinned", func(context.Context, [4]string) ([]st.Receipt, error) { return nil, nil }})
+	q := Request{Version: 1, WorkerID: "home", Op: "delivery pending", Args: []string{"site"}}
+	tasks := f.w.ports.Tasks
+	defer func() { f.w.ports.Tasks = tasks }()
+	want, err := f.w.Local(t.Context(), q)
+	must(t, err)
+	if len(want.([]DeliveryCandidate)) != 1 {
+		t.Fatal("missing initial candidate")
+	}
+	before := f.w.Status()
+	for _, nth := range []int{1, 2} {
+		for _, failure := range []error{context.DeadlineExceeded, context.Canceled, ts.ErrUnavailable, ts.ErrNotFound} {
+			catalog := &transientRoot{TaskService: tasks, nth: nth, root: f.w.supervisor.contractor.Repository, failure: failure}
+			f.w.ports.Tasks = catalog
+			got, err := f.w.Local(t.Context(), q)
+			expected := ts.ErrUnavailable
+			if failure == ts.ErrNotFound {
+				expected = ErrForbidden
+			}
+			if !errors.Is(err, expected) || catalog.calls != nth || got != nil && len(got.([]DeliveryCandidate)) != 0 {
+				t.Errorf("root read %d, failure %v: %v, candidates %v", nth, failure, err, got)
+			}
+			got, err = f.w.Local(t.Context(), q)
+			if err != nil || !slices.Equal(got.([]DeliveryCandidate), want.([]DeliveryCandidate)) || f.remote.calls != 0 || f.w.Status() != before {
+				t.Fatal("readback", err, got)
+			}
+		}
+	}
+	f.w.ports.Tasks = &transientRoot{TaskService: tasks, root: t.TempDir()}
+	if _, err := f.w.Local(t.Context(), q); !errors.Is(err, ErrForbidden) {
+		t.Fatal("wrong root", err)
+	}
+}

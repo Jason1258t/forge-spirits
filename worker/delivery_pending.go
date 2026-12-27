@@ -67,8 +67,12 @@ func (w *Worker) pendingDeliveries(ctx context.Context, project string) ([]Deliv
 		w.mu.Unlock()
 		return nil, t.ErrUnavailable
 	}
-	binding, ok := w.project(ctx, project)
-	if !ok || binding.gate == nil {
+	binding, err := w.projectBinding(ctx, project)
+	if err != nil {
+		w.mu.Unlock()
+		return nil, err
+	}
+	if binding.gate == nil {
 		w.mu.Unlock()
 		return nil, ErrForbidden
 	}
@@ -132,8 +136,11 @@ func (w *Worker) pendingDeliveries(ctx context.Context, project string) ([]Deliv
 	if ctx.Err() != nil || w.fault != nil || w.stopping {
 		return nil, t.ErrUnavailable
 	}
-	binding, ok = w.project(ctx, project)
-	if !ok || binding.gate == nil {
+	binding, err = w.projectBinding(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	if binding.gate == nil {
 		return nil, ErrForbidden
 	}
 	out := []DeliveryCandidate{}

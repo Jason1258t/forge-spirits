@@ -2,8 +2,10 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 
+	ts "forge.local/contracts/taskservice/v1"
 	"forge.local/worker/internal/runner"
 )
 
@@ -15,15 +17,23 @@ type projectBinding struct {
 }
 
 func (w *Worker) project(ctx context.Context, id string) (projectBinding, bool) {
+	b, err := w.projectBinding(ctx, id)
+	return b, err == nil
+}
+
+func (w *Worker) projectBinding(ctx context.Context, id string) (projectBinding, error) {
 	s := &w.supervisor
 	b := projectBinding{s.contractor, w.ports.Delivery}
 	if b.contractor == nil || b.contractor.ProjectID != id {
 		if s.projectsDir == "" {
-			return projectBinding{}, s.demo != nil
+			if s.demo != nil {
+				return projectBinding{}, nil
+			}
+			return projectBinding{}, ErrForbidden
 		}
 		profile, err := w.cfg.Project(s.projectsDir, id)
 		if err != nil {
-			return projectBinding{}, false
+			return projectBinding{}, ErrForbidden
 		}
 		b = projectBinding{profile.Contractor, profile.Delivery}
 	}
@@ -33,11 +43,14 @@ func (w *Worker) project(ctx context.Context, id string) (projectBinding, bool) 
 		ProjectRoot(context.Context, string) (string, error)
 	}); ok {
 		root, err := local.ProjectRoot(ctx, id)
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ts.ErrUnavailable) {
+			return projectBinding{}, ts.ErrUnavailable
+		}
 		if err != nil || !b.matchesRoot(root, b.contractor != s.contractor) {
-			return projectBinding{}, false
+			return projectBinding{}, ErrForbidden
 		}
 	}
-	return b, true
+	return b, nil
 }
 
 func (b projectBinding) matchesRoot(root string, dynamic bool) bool {
