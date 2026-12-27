@@ -169,9 +169,12 @@ export function ModelMatrix() {
           <input
             type="search"
             aria-label="Поиск моделей"
-            placeholder="Модель или ID подключения"
+            placeholder="Модель, провайдер или ID"
             value={text}
-            onChange={(e) => search(e.target.value)}
+            onChange={(e) => {
+              search(e.target.value)
+              collapse([])
+            }}
           />
         </label>
         <HarnessSelect value={cli} change={choose} options={harnesses} />
@@ -245,7 +248,7 @@ export function ModelMatrix() {
               </thead>
               {[...groups].map(([group, entries]) => {
                 const first = byId.get(entries[0].row.connectionId)
-                const hidden = collapsed.includes(group) && !text
+                const hidden = collapsed.includes(group)
                 return (
                   <tbody key={group} className={group ? c.grouped : undefined}>
                     {group && (
@@ -254,7 +257,6 @@ export function ModelMatrix() {
                           <button
                             aria-expanded={!hidden}
                             onClick={() => {
-                              if (text) search('')
                               collapse(
                                 hidden ? collapsed.filter((x) => x !== group) : [...collapsed, group],
                               )

@@ -217,7 +217,7 @@ func (l *Library) getConnection(ctx context.Context, db querier, id string) (Con
 func (l *Library) Change(ctx context.Context, actor, key, id string, in Fields, del bool) (Connection, error) {
 	c := Connection{ID: id, Fields: in, Harnesses: Supported(in.Format)}
 	c.BaseURL = strings.TrimRight(c.BaseURL, "/")
-	if actor == "" || key == "" || len(key) > 160 || !idRE.MatchString(id) || (!del && c.validate() != nil) {
+	if actor == "" || key == "" || len(key) > 160 || !idRE.MatchString(id) {
 		return c, ErrInvalid
 	}
 	b, _ := json.Marshal([]any{id, in, del})
@@ -253,8 +253,25 @@ func (l *Library) Change(ctx context.Context, actor, key, id string, in Fields, 
 			return c, err
 		}
 		if current.GatewayID != "" {
-			return c, ErrConflict
+			// A pool member may only change its individual admission. Never
+			// allow an editor to redirect the provider's shared credential.
+			current.Enabled = in.Enabled
+			if del || current.Fields != c.Fields {
+				return c, ErrConflict
+			}
+			var data []byte
+			var g Gateway
+			if err = tx.QueryRowContext(ctx, "SELECT data FROM fs_gateways WHERE id=?", current.GatewayID).Scan(&data); err != nil {
+				return c, err
+			}
+			if json.Unmarshal(data, &g) != nil || c.Enabled && !g.Enabled {
+				return c, ErrConflict
+			}
+			c = current
 		}
+	}
+	if !del && c.validate() != nil {
+		return c, ErrInvalid
 	}
 	if !exists && del {
 		return c, ErrMissing

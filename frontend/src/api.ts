@@ -23,7 +23,10 @@ export const http: Transport = {
       redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(
-        (path === '/repository-profiles' || path.endsWith('/diagnose')) && write
+        (path === '/repository-profiles' ||
+          path.startsWith('/gateways/') ||
+          path.endsWith('/diagnose')) &&
+          write
           ? 30000
           : policy.timeout,
       ),
@@ -140,24 +143,27 @@ export async function send<T>(
   const { key, at } = saved ? JSON.parse(saved) : { key: crypto.randomUUID(), at: Date.now() }
   if (Date.now() - at >= 86400000)
     throw new Error('Ключ старше суток. Сверьте результат с администратором перед новой записью.')
-  const kind =
-    path === repositories
-      ? 'Репозиторий'
-      : path.startsWith('/routes/')
-        ? 'Маршрут · ' + path.slice(8)
-        : write.method === 'POST' && path.endsWith('/test')
-          ? 'Тест подключения'
-          : path.startsWith('/connections/')
-            ? 'Подключение'
-            : path.startsWith('/workers/') && path.endsWith('/commands')
-              ? 'Команда'
-              : path.endsWith('/queue')
-                ? 'Очередь'
-                : write.method === 'POST'
-                  ? 'Создание'
-                  : write.method === 'DELETE'
-                    ? 'Удаление'
-                    : 'Изменение'
+  const kind = path.startsWith('/gateways')
+    ? 'Шлюз'
+    : path.endsWith('/diagnose')
+      ? 'Тест генерации'
+      : path === repositories
+        ? 'Репозиторий'
+        : path.startsWith('/routes/')
+          ? 'Маршрут · ' + path.slice(8)
+          : write.method === 'POST' && path.endsWith('/test')
+            ? 'Тест подключения'
+            : path.startsWith('/connections/')
+              ? 'Подключение'
+              : path.startsWith('/workers/') && path.endsWith('/commands')
+                ? 'Команда'
+                : path.endsWith('/queue')
+                  ? 'Очередь'
+                  : write.method === 'POST'
+                    ? 'Создание'
+                    : write.method === 'DELETE'
+                      ? 'Удаление'
+                      : 'Изменение'
   localStorage.setItem(slot, JSON.stringify({ key, at, kind }))
   try {
     const result = (await (adapter ?? (await transport)).request(path, write, key)) as T
@@ -267,7 +273,10 @@ export const api = {
     ),
   gateways: async () => (await read<S['GatewayPage']>('/gateways')).items,
   changeGateway: (gatewayId: string, revision: number, input?: S['GatewayInput'] | 'delete') => {
-    const path = '/gateways/' + id(gatewayId)
+    // The durable operation ID also names a new subscription. Re-entering
+    // the same fields after a lost response must not create another pool.
+    const path = revision ? '/gateways/' + id(gatewayId) : '/gateways'
+    let expected = gatewayId
     return send<S['GatewayResult']>(
       input ? path : path + '/sync',
       input === 'delete'
@@ -275,14 +284,23 @@ export const api = {
         : input
           ? { method: 'PUT', body: input, revision: String(revision) }
           : { method: 'POST', body: { revision } },
-      undefined,
+      revision
+        ? undefined
+        : {
+            ...http,
+            request: async (path, write, key) => {
+              if (!key) throw new Error('Нет ключа операции')
+              expected = id(key)
+              return (await transport).request(path + '/' + expected, write, key)
+            },
+          },
       (result) => {
         if (
           !result?.detail ||
           (input === 'delete'
             ? result.detail !== 'deleted'
-            : (result.detail === 'listed' || result.gateway) &&
-              (result.gateway?.id !== gatewayId || result.gateway.revision !== revision + 1))
+            : (result.detail === 'listed' || result.detail === 'saved' || result.gateway) &&
+              (result.gateway?.id !== expected || result.gateway.revision !== revision + 1))
         )
           throw new Error('Нет подтверждения изменения шлюза')
       },

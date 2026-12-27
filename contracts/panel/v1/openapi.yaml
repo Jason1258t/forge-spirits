@@ -1187,7 +1187,7 @@ components:
           minLength: 1
         keyRef:
           type: string
-          pattern: ^env:[A-Za-z_][A-Za-z0-9_]{0,95}$
+          pattern: '^(env:[A-Za-z_][A-Za-z0-9_]{0,95}|local:[a-f0-9]{32})$'
         enabled:
           type: boolean
         revision:

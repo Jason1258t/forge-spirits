@@ -232,3 +232,53 @@ test('API · source gaps remain visible across filters and differ from missing t
   await expect(page.getByText(/есть пропуски/)).toBeVisible()
   await expect(warning).toHaveCount(0)
 })
+
+test('API · retry a lost provider creation after reload without duplicating the subscription', async ({
+  page,
+}) => {
+  const secret = 'fixture-only-provider-key'
+  const ids: string[] = []
+  await page.route('**/api/v1/**', (r) => {
+    const req = r.request()
+    if (req.method() === 'GET') return r.fulfill({ json: { items: [], nextCursor: null } })
+    const id = new URL(req.url()).pathname.split('/').pop()!
+    expect(req.headers()['idempotency-key']).toBe(id)
+    expect(req.headers()['if-match']).toBe('"0"')
+    expect(req.postDataJSON()).not.toHaveProperty('model')
+    ids.push(id)
+    if (ids.length === 1) return r.abort()
+    return r.fulfill({
+      json: {
+        detail: 'listed',
+        gateway: {
+          id,
+          revision: 1,
+          name: 'gateway.example',
+          count: 30,
+          baseUrl: 'https://gateway.example/v1',
+          format: 'openai-chat',
+          enabled: true,
+          keyRef: 'local:' + 'f'.repeat(32),
+          checkedAt: new Date().toISOString(),
+          detail: 'listed',
+        },
+      },
+    })
+  })
+  await page.goto('http://127.0.0.1:5189')
+  const create = async () => {
+    await nav(page, 'Подключения')
+    await nav(page, 'Добавить подключение')
+    await page.getByLabel('Адрес API').fill('https://gateway.example/v1')
+    await page.getByLabel('API-ключ', { exact: true }).fill(secret)
+    await nav(page, 'Загрузить модели')
+  }
+  await create()
+  await expect(page.getByText(/Исход неизвестен/)).toBeVisible()
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(secret)
+  await page.reload()
+  await create()
+  await expect(page.getByText(/Моделей в каталоге/)).toBeVisible()
+  expect(ids).toHaveLength(2)
+  expect(ids[0]).toBe(ids[1])
+})

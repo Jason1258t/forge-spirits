@@ -730,6 +730,9 @@
   padding-left: 0;
   white-space: normal;
 }
+.providerHead .expand {
+  justify-content: flex-start;
+}
 .expand svg {
   flex-shrink: 0;
   color: var(--iris);

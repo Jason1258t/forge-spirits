@@ -36,6 +36,19 @@ function timestamp(value: string | null) {
 }
 
 const text = (value: string) => typeof value === 'string' && !!value.trim()
+function validStats(stats: Inference['stats']) {
+  if (stats === undefined) return true
+  const count = (n: number) => Number.isSafeInteger(n) && n >= 0
+  return (
+    stats &&
+    [stats.calls, stats.unknown, stats.errors].every(count) &&
+    stats.calls > 0 &&
+    stats.calls <= 100 &&
+    stats.unknown + stats.errors <= stats.calls &&
+    (stats.outputTokens === null || count(stats.outputTokens)) &&
+    (stats.ttftP95Ms === null || count(stats.ttftP95Ms))
+  )
+}
 function validInference(calls: Inference[] | undefined) {
   return (
     calls === undefined ||
@@ -50,6 +63,7 @@ function validInference(calls: Inference[] | undefined) {
             (typeof call.reason === 'string' &&
               Object.hasOwn(inferenceReasons, call.reason) &&
               call.status === (call.reason === 'http_429' ? 'error' : 'unknown'))) &&
+          validStats(call.stats) &&
           call.observedAt !== null &&
           timestamp(call.observedAt) &&
           timestamp(call.retryAfter),

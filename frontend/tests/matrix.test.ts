@@ -53,6 +53,7 @@ test('model matrix · inference is optional, but every reported observation must
       { harness: ' ' },
       { status: 'listed' },
       { status: 'toString' },
+      { stats: { calls: -1 } },
       { reason: 'http_429' },
       { reason: 'deadline_exceeded', status: 'error' },
       { reason: 'http_429', status: 'unknown' },

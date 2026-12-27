@@ -33,10 +33,7 @@ const messages: Record<S['CatalogDetail'], string> = {
   missing_key_or_binding: 'Ключ отсутствует или привязан к другому адресу',
   invalid_url: 'Проверьте адрес API',
 }
-export function useGatewayChange(
-  fn: () => Promise<S['GatewayResult']>,
-  done: (message: string) => void,
-) {
+function useGatewayChange(fn: () => Promise<S['GatewayResult']>, done: (message: string) => void) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async () => {
@@ -68,13 +65,12 @@ export function GatewayEditor({
   manual: () => void
 }) {
   const initial = base ?? legacy?.[0]
-  const [id] = useState(() => base?.id ?? crypto.randomUUID())
   const [name, rename] = useState(initial?.name ?? '')
   const [format, select] = useState<Format>(initial?.format ?? 'openai-chat')
   const [address, change] = useState(initial?.baseUrl ?? '')
   const [keyRef, bind] = useState(initial?.keyRef.startsWith('env:') ? initial.keyRef : '')
   const [env, mode] = useState(!!keyRef)
-  const [enabled, toggle] = useState(initial?.enabled ?? true)
+  const [enabled, toggle] = useState(legacy?.some((item) => item.enabled) || (initial?.enabled ?? true))
   const [key, enter] = useState('')
   const baseUrl = address.trim().replace(/\/+$/, '')
   const valid = validAddress(baseUrl, format)
@@ -86,7 +82,7 @@ export function GatewayEditor({
     base.keyRef.startsWith('local:')
   const save = useGatewayChange(
     () =>
-      api.changeGateway(id, base?.revision ?? 0, {
+      api.changeGateway(base?.id ?? '', base?.revision ?? 0, {
         name: name.trim() || new URL(baseUrl).hostname,
         baseUrl,
         format,
@@ -214,7 +210,9 @@ export function GatewayEditor({
               : base
                 ? 'При смене адреса, формата или ключа пересохраните маршруты. '
                 : ''}
-            Загрузим весь каталог без генерации.
+            {base
+              ? 'Изменение общего допуска затронет все модели.'
+              : 'Загрузим весь каталог без генерации.'}
           </small>
         </fieldset>
         {save.error && <ErrorBox error={save.error} />}
@@ -361,13 +359,40 @@ function Batch({ targets, close }: { targets: Connection[]; close: () => void })
     </Modal>
   )
 }
-function ModelList({ items }: { items: Connection[] }) {
+function ModelSwitch({ item, disabled = false }: { item: Connection; disabled?: boolean }) {
+  const qc = useQueryClient()
+  const change = useMutation({
+    mutationFn: () => api.saveConnection(item.id, { ...item, enabled: !item.enabled }),
+    onSettled: async () => {
+      await Promise.all(
+        ['connections', 'model-matrix'].map((key) => qc.invalidateQueries({ queryKey: [key] })),
+      )
+    },
+  })
+  return (
+    <>
+      <button
+        role="switch"
+        className={c.toggle}
+        aria-label={'Допуск ' + item.model}
+        aria-checked={item.enabled}
+        disabled={disabled || change.isPending}
+        onClick={() => change.mutate()}
+      >
+        <i />
+        {item.enabled ? 'Включена' : 'Выключена'}
+      </button>
+      {change.error && <ErrorBox error={change.error} />}
+    </>
+  )
+}
+function ModelList({ items, enabled }: { items: Connection[]; enabled: boolean }) {
   const matrix = useQuery({ queryKey: ['model-matrix'], queryFn: api.getModelMatrix })
   const results = new Map(matrix.data?.map((row) => [row.connectionId, row]))
   return (
     <>
       {matrix.error && <ErrorBox error={matrix.error} retry={matrix.refetch} />}
-      <div className={c.modelList}>
+      <div role="list" aria-label="Модели провайдера">
         <div className={c.columns}>
           <span>Модель · владелец</span>
           <span>Контекст / выход</span>
@@ -377,17 +402,17 @@ function ModelList({ items }: { items: Connection[] }) {
           <span>Последний вызов по CLI</span>
         </div>
         {items.map((item) => (
-          <ModelRow key={item.id} item={item} row={results.get(item.id)} />
+          <ModelRow disabled={!enabled} key={item.id} item={item} row={results.get(item.id)} />
         ))}
       </div>
     </>
   )
 }
-function ModelRow({ item, row }: { item: Connection; row?: ModelEntry }) {
+function ModelRow({ item, row, disabled }: { item: Connection; row?: ModelEntry; disabled: boolean }) {
   const state = row && row.model === item.model ? row : undefined
   const catalog = state ? catalogStates[state.status] : undefined
   return (
-    <div className={c.columns}>
+    <div role="listitem" className={c.columns}>
       <div>
         <ModelDetails item={item} />
       </div>
@@ -395,7 +420,10 @@ function ModelRow({ item, row }: { item: Connection; row?: ModelEntry }) {
         <small className={c.mobileTitle}>Контекст / выход</small>
         {number(item.info?.contextTokens)} / {number(item.info?.outputTokens)}
       </div>
-      <div>{item.harnesses.map(harnessName).join(' · ')}</div>
+      <div>
+        {item.harnesses.map(harnessName).join(' · ')}
+        <ModelSwitch item={item} disabled={disabled} />
+      </div>
       <div title={state?.detail}>
         {catalog ? <strong data-color={catalog[1]}>{catalog[0]}</strong> : '—'}
         {state?.observedAt && <small>{when(state.observedAt)}</small>}
@@ -490,7 +518,7 @@ export function GatewayGroup({
       {sync.error && <ErrorBox error={sync.error} />}
       {expanded &&
         (items.length ? (
-          <ModelList items={items} />
+          <ModelList items={items} enabled={g.enabled} />
         ) : (
           <p className={c.legend}>
             {g.count ? 'Нет доступных строк. Обновите список.' : 'Провайдер вернул пустой каталог.'}

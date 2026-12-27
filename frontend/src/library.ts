@@ -42,7 +42,7 @@ export function validAddress(value: string, format: Format) {
   }
 }
 export function settings(c: Settings): Settings {
-  return fields(c, false)
+  return fields(c, 'gatewayId' in c && !!c.gatewayId)
 }
 function fields(c: Settings, managed: boolean): Settings {
   const { name, format, baseUrl, model, keyRef, enabled, revision } = c
