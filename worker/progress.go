@@ -8,6 +8,7 @@ import (
 	"time"
 
 	st "forge.local/contracts/storage/v1"
+	"forge.local/worker/internal/preflight"
 	"forge.local/worker/internal/runner"
 )
 
@@ -151,6 +152,8 @@ func (a *attempt) resultText() string {
 		return "Не удалось применить лимиты попытки или исчерпан бюджет. Проверьте cgroup и место в рабочей копии."
 	case "checkout_failed":
 		return "Рабочую копию подготовить не удалось. Проверьте доступ к репозиторию и исходную ревизию."
+	case preflight.LibraryNotPrivate:
+		return "Запуск остановлен до обращения к модели. Проверьте владельца библиотеки подключений и права 0600 на обычный файл без символической ссылки."
 	case "contractor_failed":
 		return "Исполнитель завершился с ошибкой. Проверьте профиль и доступ к инструментам."
 	case "unsafe_changes":
@@ -198,7 +201,7 @@ func (a *attempt) recordContractor(ctx context.Context, w *Worker, complete bool
 	if complete {
 		event.EventID = "end"
 		switch g.Result.Reason {
-		case "passed", "resource_limit", "checkout_failed", "contractor_failed", "unsafe_changes", "package_failed", "apply_failed", "verification_failed", "timeout_or_stop", "operator_reconciled":
+		case "passed", "resource_limit", "checkout_failed", "contractor_failed", preflight.LibraryNotPrivate, "unsafe_changes", "package_failed", "apply_failed", "verification_failed", "timeout_or_stop", "operator_reconciled":
 			switch a.Outcome.Status {
 			case "done", "cancelled", "failed":
 				event.Text = "Contractor: " + a.Outcome.Status + " (" + g.Result.Reason + ")"

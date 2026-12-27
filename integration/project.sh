@@ -72,7 +72,7 @@ export FS_PANEL_DB="host=$profile user=fs_panel dbname=tasks sslmode=disable"
 export FS_WORKER_DB="host=$profile user=fs_worker dbname=tasks sslmode=disable"
 export FS_ANALYTICS_DSN="host=$profile user=fs_stats dbname=stats sslmode=disable"
 (cd ../frontend && npm run build)
-(cd ../worker && go build -o "$profile/forge" ./cmd/forge-spirits && go build -o "$profile/harness" ./cmd/forge-harness && go build -o "$profile/library" ./cmd/forge-connections)
+(cd ../worker && go build -o "$profile/forge" ./cmd/forge-spirits && go build -o "$profile/forge-harness" ./cmd/forge-harness && go build -o "$profile/library" ./cmd/forge-connections)
 (cd ../analytics && go build -o "$profile/stats" ./cmd/forge-analytics)
 (cd ../dispatch && go build -o "$profile/dispatch" ./cmd/forge-dispatch)
 go build -o "$profile/stand" .
@@ -88,5 +88,11 @@ export FS_OPENCODE="$(command -v opencode)"
 node project.cjs "$profile"
 test ! -e "$profile/office/office.db"
 approved=$(sql office -Atc "select count(*) from forge_office.orders where body->>'state'='approved'")
-if [ "${FS_TEST_CHAIN:-0}" = 1 ]; then test "$approved" = 4; else test "$approved" = 2; fi
+if [ "${FS_TEST_PRIVATE_LIBRARY:-0}" = 1 ]; then
+  test "$approved" = 0
+elif [ "${FS_TEST_CHAIN:-0}" = 1 ]; then
+  test "$approved" = 4
+else
+  test "$approved" = 2
+fi
 echo 'PASS PostgreSQL Office runtime and separate dashboard reader, no SQLite fallback'

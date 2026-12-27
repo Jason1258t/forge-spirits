@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"forge.local/worker/internal/preflight"
 )
 
 type Result struct {
@@ -127,11 +129,13 @@ func (p Profile) execute(ctx context.Context, root string, task []byte, confirm 
 	}
 	r.Reason = "contractor_failed"
 	observed(ctx, Harness)
-	if p.invoke(ctx, work.dir, filepath.Join(root, "home"), p.Argv, task) != nil {
+	if err := p.invoke(ctx, work.dir, filepath.Join(root, "home"), p.Argv, task); err != nil {
 		if p.Isolation == "trusted" {
 			if wait := ReadLimit(root); wait != nil {
 				r.Reason = "gateway_limit"
 				r.Limit = wait
+			} else if errors.Is(err, preflight.ErrLibraryNotPrivate) {
+				r.Reason = preflight.LibraryNotPrivate
 			}
 		}
 		return

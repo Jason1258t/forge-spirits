@@ -58,7 +58,8 @@ func TestHarnessLimitAfterEffect(t *testing.T) {
 	cli := filepath.Join(root, "cli")
 	if err := os.WriteFile(cli, []byte(`#!/bin/sh
 set -eu
-test -z "${FS_LIMIT_RECEIPT-}"
+echo launched > "$PWD/../home/cli-started"
+test -z "${FS_LIMIT_RECEIPT-}${FS_PREFLIGHT_TOKEN-}"
 call() {
  /usr/bin/curl -q -fsS --max-time 4 -o /dev/null -H "x-api-key: $ANTHROPIC_API_KEY" --data '{"model":"demo"}' "$ANTHROPIC_BASE_URL/v1/messages"
 }
@@ -70,6 +71,49 @@ call
 	}
 	p.Argv = []string{harness, "-binary", cli, "-db", db, "-connection", "local", "-harness", "claude-code", "-timeout", "10s", "-max-calls", "3"}
 	p.EnvAllow = []string{"UPSTREAM", "UPSTREAM_BASE_URL"}
+	t.Run("private library", func(t *testing.T) {
+		if err := os.Chmod(db, 0644); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := os.Chmod(db, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		root := t.TempDir()
+		result := p.Execute(t.Context(), root, []byte("fixture"))
+		if posts.Load() != 0 || result.SHA256 != "" || result.Limit != nil {
+			t.Fatal(result, posts.Load())
+		}
+		if _, err := os.Stat(filepath.Join(root, "home", "cli-started")); !os.IsNotExist(err) {
+			t.Fatal("CLI launched", err)
+		}
+		if result.Reason != "library_not_private" {
+			t.Fatal(result.Reason)
+		}
+	})
+	t.Run("forged refusal", func(t *testing.T) {
+		fake := filepath.Join(root, "fake")
+		if err := os.WriteFile(fake, []byte(`#!/bin/sh
+set -eu
+printf %032d 0 > "$PWD/../home/library-not-private"
+echo 'library requires private file (0600) fixture-secret' >&2
+exit 1
+`), 0700); err != nil {
+			t.Fatal(err)
+		}
+		forged := p
+		forged.Argv = append([]string{}, p.Argv...)
+		forged.Argv[2] = fake
+		root := t.TempDir()
+		result := forged.Execute(t.Context(), root, []byte("fixture"))
+		if _, err := os.Stat(filepath.Join(root, "home", "library-not-private")); err != nil {
+			t.Fatal(err)
+		}
+		if result.Reason != "contractor_failed" || posts.Load() != 0 {
+			t.Fatal(result, posts.Load())
+		}
+	})
 	work := t.TempDir()
 	start := time.Now()
 	result := p.Execute(t.Context(), work, []byte("fixture"))

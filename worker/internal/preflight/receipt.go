@@ -1,0 +1,56 @@
+// Package preflight carries a single diagnostic from the trusted harness.
+// A receipt is bound to this invocation and never authorizes a retry.
+package preflight
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"syscall"
+)
+
+const TokenEnv = "FS_PREFLIGHT_TOKEN"
+const LibraryNotPrivate = "library_not_private"
+const file = "library-not-private"
+
+var ErrLibraryNotPrivate = errors.New(LibraryNotPrivate)
+
+// Record is called only on failure of the initial library open, before
+// launching any agent CLI. Missing or partial evidence stays generic.
+func Record() {
+	token := os.Getenv(TokenEnv)
+	home := os.Getenv("HOME")
+	if len(token) != 32 || !filepath.IsAbs(home) {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(home, file), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if _, err = f.WriteString(token); err == nil {
+		_ = f.Sync()
+	}
+}
+
+func Matches(home, token string) bool {
+	if len(token) != 32 {
+		return false
+	}
+	f, err := os.OpenFile(filepath.Join(home, file), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.Mode() != 0600 || st.Size() != int64(len(token)) {
+		return false
+	}
+	stat, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || stat.Nlink != 1 || stat.Uid != uint32(os.Geteuid()) {
+		return false
+	}
+	got, err := io.ReadAll(io.LimitReader(f, int64(len(token)+1)))
+	return err == nil && string(got) == token
+}

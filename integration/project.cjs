@@ -10,6 +10,7 @@ const { createHash } = require('node:crypto')
 const [dir, origin, grpc, events] = process.argv.slice(2)
 const db = dir + '/stats.db'
 const chain = process.env.FS_TEST_CHAIN === '1'
+const badLibrary = process.env.FS_TEST_PRIVATE_LIBRARY === '1'
 const long = process.env.FS_TEST_LONG === '1'
 async function outer() {
   const model = await require('./model.cjs')()
@@ -24,7 +25,7 @@ async function outer() {
     })
     const [code] = await once(child, 'exit')
     assert.equal(code, 0)
-    assert.equal(model.calls(), chain ? 5 : 3)
+    assert.equal(model.calls(), badLibrary ? 0 : chain ? 5 : 3)
   } finally {
     model.close()
   }
@@ -135,8 +136,9 @@ modules:
   - {id: delivery, enabled: true, configFile: delivery.json}
 `,
   )
+  if (badLibrary) fs.chmodSync(dir + '/profiles.db', 0o644)
   const argv = [
-    dir + '/harness',
+    dir + '/forge-harness',
     '-isolate',
     '-instructions',
     require('node:path').resolve(__dirname, '../worker/skills/contractor/SKILL.md'),
@@ -231,6 +233,39 @@ envAllow: [FS_FIX, FS_FIX_BASE_URL]
       await new Promise((resolve) => setTimeout(resolve, 200))
     }
     assert.ok(attempt?.reportId, JSON.stringify(attempt))
+    if (badLibrary) {
+      assert.equal(attempt.status, 'failed')
+      const sessionId = attempt.sessionIds[0]
+      const session = await get('/workers/home/sessions/' + sessionId)
+      const message = session.lines.at(-1).text
+      assert.match(message, /до обращения к модели.*0600/)
+      assert.ok(!JSON.stringify(session).includes(dir))
+      assert.ok(!JSON.stringify(session).includes(process.env.FS_FIX))
+      const report = await get('/workers/home/reports/' + attempt.reportId)
+      assert.match(report.summary, /library_not_private/)
+      assert.equal(git('status', '--porcelain'), '')
+      worker.kill('SIGTERM')
+      assert.equal((await stopped)[0], 0)
+      fs.chmodSync(dir + '/profiles.db', 0o600)
+      worker = start()
+      stopped = once(worker, 'exit')
+      const tail = () => JSON.parse(execFileSync(dir + '/forge', [
+        '--json', 'session', 'tail', sessionId,
+      ], { env, encoding: 'utf8' })).data.lines.at(-1).text
+      await expect.poll(() => {
+        try { return tail() } catch { return '' }
+      }).toBe(message)
+      await page.reload()
+      await expect(page.getByText(message, { exact: true })).toBeVisible()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.getByRole('button', { name: /Create answer.txt containing ACCEPT/ }).click()
+      await expect(page.getByText(message, { exact: true })).toBeVisible()
+      const list = await get(tasks + '/' + task.taskId + '/attempts')
+      assert.deepEqual(list.items.map(a => a.attemptId), [attempt.attemptId])
+      assert.equal((await get(tasks + '/' + task.taskId)).status, 'failed')
+      console.log('PASS library refusal in report, session, CLI and Chromium after restart')
+      return
+    }
     if (observed) {
       const session = await get('/workers/home/sessions/' + observed.sessionId)
       assert.equal(session.resumable, false)

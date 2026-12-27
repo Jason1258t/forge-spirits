@@ -174,7 +174,7 @@ func TestProgressRejectsConflictingPosition(t *testing.T) {
 func TestProgressStopGuidance(t *testing.T) {
 	var messages []string
 	a := &attempt{Git: &gitJob{}}
-	for _, reason := range []string{"checkout_failed", "contractor_failed", "unsafe_changes", "package_failed", "apply_failed", "verification_failed", "timeout_or_stop", "operator_reconciled", "unknown"} {
+	for _, reason := range []string{"checkout_failed", "contractor_failed", "library_not_private", "unsafe_changes", "package_failed", "apply_failed", "verification_failed", "timeout_or_stop", "operator_reconciled", "unknown"} {
 		a.Git.Result.Reason = reason
 		msg := a.resultText()
 		if slices.Contains(messages, msg) || strings.Count(msg, ".") < 2 {

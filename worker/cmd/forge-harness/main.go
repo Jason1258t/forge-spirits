@@ -10,6 +10,7 @@ import (
 	"forge.local/gateway"
 	"forge.local/worker/cmd/internal/sandboxchildren"
 	"forge.local/worker/harness"
+	"forge.local/worker/internal/preflight"
 	"io"
 	"os"
 	"os/signal"
@@ -73,6 +74,9 @@ func run() error {
 	defer stop()
 	started := time.Now()
 	lib, err := gateway.Open(*path)
+	if errors.Is(err, gateway.ErrLibraryNotPrivate) {
+		preflight.Record()
+	}
 	if err != nil {
 		return err
 	}

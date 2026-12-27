@@ -5,6 +5,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"forge.local/worker/internal/preflight"
 )
 
 type Profile struct {
@@ -65,7 +68,7 @@ func (p *Profile) Validate(base string) error {
 		}
 	}
 	for _, key := range p.EnvAllow {
-		if !regexp.MustCompile("^[A-Za-z_][A-Za-z_0-9]*$").MatchString(key) || regexp.MustCompile("^(FS_LIMIT_RECEIPT$|PATH$|HOME$|LANG$|TMPDIR$|GIT_|LD_|DYLD_)").MatchString(key) || os.Getenv(key) == "" {
+		if !regexp.MustCompile("^[A-Za-z_][A-Za-z_0-9]*$").MatchString(key) || regexp.MustCompile("^(FS_LIMIT_RECEIPT$|FS_PREFLIGHT_TOKEN$|PATH$|HOME$|LANG$|TMPDIR$|GIT_|LD_|DYLD_)").MatchString(key) || os.Getenv(key) == "" {
 			return errors.New("contractor envAllow contains an unavailable or reserved variable")
 		}
 	}
@@ -177,14 +180,25 @@ func (p Profile) invoke(ctx context.Context, dir, home string, argv []string, st
 		}
 	}
 	var extra []string
+	var token string
 	if stdin != nil {
 		if p.Isolation == "trusted" {
 			extra = append(extra, "FS_LIMIT_RECEIPT=1")
+			if filepath.Base(argv[0]) == "forge-harness" {
+				var challenge [16]byte
+				rand.Read(challenge[:])
+				token = fmt.Sprintf("%x", challenge)
+				extra = append(extra, preflight.TokenEnv+"="+token)
+			}
 		}
 		for _, k := range p.EnvAllow {
 			extra = append(extra, k+"="+os.Getenv(k))
 		}
 	}
 	_, e := run(ctx, dir, home, argv, stdin, false, extra...)
+	var exit *exec.ExitError
+	if token != "" && errors.As(e, &exit) && exit.ExitCode() == 1 && preflight.Matches(home, token) {
+		return preflight.ErrLibraryNotPrivate
+	}
 	return e
 }

@@ -26,6 +26,8 @@ const (
 	Messages  = "anthropic-messages"
 )
 
+var ErrLibraryNotPrivate = errors.New("library requires private file (0600)")
+
 var (
 	ErrInvalid  = errors.New("invalid connection")
 	ErrConflict = errors.New("connection revision conflict")
@@ -137,7 +139,7 @@ func Open(path string) (*Library, error) {
 	}
 	st, e := os.Lstat(p)
 	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("library requires private file (0600)")
+		return nil, ErrLibraryNotPrivate
 	}
 	u := url.URL{Scheme: "file", Path: p}
 	db, e := sql.Open("sqlite", u.String()+"?_txlock=immediate&_pragma=busy_timeout(3000)")
