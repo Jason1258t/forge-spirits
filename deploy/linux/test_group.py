@@ -479,3 +479,60 @@ class TrialSchemaTests(unittest.TestCase):
         self.sql(self.before / "profiles.db", REASON + "insert into fs_inference_reason values ('id','cli',1,'x');")
         self.proof = g["inventory"](self.before)
         self.assertTrue(self.compare("profiles.db", REASON))
+
+    # Frozen DDL from the two TaskService adapters. Compare real SQLite
+    # layouts, including the trigger text and the automatic indexes.
+    def transition(self, change=""):
+        name = "data/tasks.db"
+        self.sql(self.before / name, """CREATE TABLE changes(seq INTEGER PRIMARY KEY, project TEXT, event BLOB);
+CREATE TABLE dataset(singleton INTEGER PRIMARY KEY CHECK(singleton=1), authority TEXT NOT NULL);
+CREATE TABLE grants(attempt TEXT PRIMARY KEY, data BLOB, outcome BLOB);
+CREATE TABLE intents(actor TEXT, k TEXT, fingerprint BLOB, result BLOB, PRIMARY KEY(actor,k));
+CREATE TABLE projects(id TEXT PRIMARY KEY, root TEXT, cards BLOB NOT NULL);
+CREATE INDEX journal ON changes(project,seq);
+INSERT INTO dataset VALUES (1,'site');""")
+        self.proof = g["inventory"](self.before)
+        return self.compare(name, """CREATE TRIGGER preserve_workspaces
+ BEFORE UPDATE OF cards ON projects
+ WHEN EXISTS (
+   SELECT 1 FROM json_each(CAST(OLD.cards AS TEXT)) AS c
+   WHERE json_type(c.value,'$.Workspace') = 'object'
+    AND NOT (json_extract(c.value,'$.Status') = 'pending'
+      AND json_extract(c.value,'$.Workspace.version') = 0
+      AND json_type(CAST(NEW.cards AS TEXT),'$."' || c.key || '"') IS NULL)
+    AND json_type(CAST(NEW.cards AS TEXT),'$."' || c.key || '".Workspace') IS NOT 'object'
+ )
+ BEGIN SELECT RAISE(ABORT,'task workspace requires current adapter'); END;""" + change)
+
+    def test_workspace_upgrade(self):
+        self.assertTrue(self.transition())
+
+    def test_workspace_upgrade_rejects_replaced_authority(self):
+        self.assertFalse(self.transition("UPDATE dataset SET authority='other';"))
+
+    def test_workspace_upgrade_rejects_dropped_data(self):
+        self.assertFalse(self.transition("DELETE FROM dataset;"))
+
+    def test_workspace_upgrade_rejects_unexpected_trigger(self):
+        self.assertFalse(self.transition("DROP TRIGGER preserve_workspaces; CREATE TRIGGER preserve_workspaces "
+                                         "BEFORE UPDATE ON projects BEGIN SELECT 1; END;"))
+
+    def backend_transition(self, extra=""):
+        name = "data/backend.db"
+        self.sql(self.before / name, """CREATE TABLE commands(id TEXT PRIMARY KEY, worker TEXT, actor TEXT, intent TEXT,
+  status TEXT, body BLOB NOT NULL, target BLOB NOT NULL, UNIQUE(worker,actor,intent));
+CREATE TABLE cursors(id TEXT PRIMARY KEY, scope TEXT, value TEXT, expires INTEGER, UNIQUE(scope,value));
+CREATE TABLE epochs(worker TEXT, epoch TEXT, PRIMARY KEY(worker,epoch));
+CREATE TABLE workers(id TEXT PRIMARY KEY, body BLOB NOT NULL);
+CREATE INDEX cursor_expiry ON cursors(expires);""")
+        self.proof = g["inventory"](self.before)
+        return self.compare(name, """CREATE TABLE panel_archive(
+  authority TEXT NOT NULL, project TEXT NOT NULL, revision INTEGER NOT NULL,
+  archived INTEGER NOT NULL, actor TEXT NOT NULL, intent TEXT NOT NULL,
+  PRIMARY KEY(authority,project,revision), UNIQUE(authority,actor,intent));""" + extra)
+
+    def test_backend_without_enrollment(self):
+        self.assertTrue(self.backend_transition())
+
+    def test_archive_must_start_empty(self):
+        self.assertFalse(self.backend_transition("INSERT INTO panel_archive VALUES ('a','p',1,1,'actor','key');"))

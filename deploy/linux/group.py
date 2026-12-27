@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing, contextmanager, redirect_stdout
 import fcntl
 import hashlib
+from itertools import zip_longest
 import json
 import os
 from pathlib import Path
@@ -180,6 +181,61 @@ def _inventory(root, flush, *, config):
     return evidence
 
 
+# Closed SQLite catalogs observed with v1.0.0 and the audited 1.0.1 adapters.
+# Only these exact before/after pairs can use the additive upgrade path.
+# Keys are (database, schema() before, schema() after). The standalone
+# Backend adds only the archive. Enrolling a Worker adds the upload ledger.
+# Values name every new table, all of which must start empty.
+UPGRADE_101 = {
+    ("profiles.db",
+     "515590e1b065633f93c352f4734a253ab3db556fe782e7c7e8afc1bee52e7ae8",
+     "2c2b1aac16532ca50fe10315a93da5ac49825f8a78caf0b73320826088d597c4"): ("fs_default_routes", "fs_diagnostics", "fs_gateways", "fs_model_exclusions", "fs_pool_calls"),
+    ("data/tasks.db",
+     "45a0d19fb1e301cd1859dbccc00ce37c869d62c29e53481bf0ae4ecd23b9f338",
+     "eaf9c7666de06c066e8751c88fe1a6d7064027e805778b33be346816c2d78f30"): (),
+    ("data/backend.db",
+     "5cd09ec0960567734001eb870b5c3f60a9b1a99e81e7321d4d1e4a076d32549f",
+     "5eb49344ba9d37c5cb30b3556d7b285aa1c5212b585aff264a339dc4bc78b271"): ("attachment_uploads", "panel_archive"),
+    ("data/backend.db",
+     "5cd09ec0960567734001eb870b5c3f60a9b1a99e81e7321d4d1e4a076d32549f",
+     "2d362067f98461f17c03b18612e39c36f0fcd102148c6c9390f8ac602ea902ae"): ("panel_archive",),
+    ("data/backend.db",
+     "2d362067f98461f17c03b18612e39c36f0fcd102148c6c9390f8ac602ea902ae",
+     "5eb49344ba9d37c5cb30b3556d7b285aa1c5212b585aff264a339dc4bc78b271"): ("attachment_uploads",),
+}
+
+
+def upgrade_101(cold, tested, name, before, after):
+    empty = UPGRADE_101.get((name, before[1], after[1]))
+    if before[0] != 0 or after[0] != 0 or empty is None:
+        return False
+
+    def snapshot(root):
+        uri = (root / name).as_uri() + "?mode=ro&immutable=1"
+        return closing(sqlite3.connect(uri, uri=True, timeout=5))
+
+    query = "SELECT type, name, tbl_name, sql FROM sqlite_master"
+    with snapshot(cold) as old, snapshot(tested) as new:
+        prior = set(old.execute(query))
+        current = set(new.execute(query))
+        if not prior < current or {r[1] for r in current - prior if r[0] == "table"} != set(empty):
+            return False
+        for table in empty:
+            if new.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone():
+                return False
+        # The trial can reconnect a Worker, update cursors and reconcile
+        # command status. It has no reason to rewrite cards or model policy.
+        if name != "data/backend.db":
+            for kind, table, _, _ in prior:
+                if kind != "table":
+                    continue
+                rows = f'SELECT rowid,* FROM "{table}" ORDER BY rowid'
+                left, right = old.execute(rows), new.execute(rows)
+                if any(a != b for a, b in zip_longest(left, right)):
+                    return False
+    return True
+
+
 def trial_compatible(cold, tested, expected, layouts):
     # Project offices are checked by their owner and never opened in a trial.
     original = {k: v for k, v in expected.items() if not k.startswith("projects/")}
@@ -187,6 +243,9 @@ def trial_compatible(cold, tested, expected, layouts):
         return False
     changed = {name for name in original if layouts[name] != original[name]}
     if not changed:
+        return True
+    if all(
+            upgrade_101(cold, tested, name, original[name], layouts[name]) for name in changed):
         return True
     if changed != {"profiles.db"} or layouts["profiles.db"][0] != original["profiles.db"][0]:
         return False
