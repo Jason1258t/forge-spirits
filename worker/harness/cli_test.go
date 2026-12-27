@@ -48,6 +48,7 @@ func TestLocalCLI(t *testing.T) {
 					var body struct {
 						Model  string
 						Stream bool
+						Tools  []struct{ Function struct{ Name string } }
 					}
 					expected := map[string]string{chat: "/v1/chat/completions", responses: "/v1/responses", messages: "/v1/messages"}[format]
 					credential := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -58,6 +59,13 @@ func TestLocalCLI(t *testing.T) {
 						t.Errorf("wrong request method=%s path=%s model=%s", r.Method, r.URL.Path, body.Model)
 						w.WriteHeader(400)
 						return
+					}
+					if id == "opencode" && format == chat {
+						for _, tool := range body.Tools {
+							if tool.Function.Name == "subagent" {
+								t.Error("delegation enabled without a step plan")
+							}
+						}
 					}
 					w.Header().Set("Content-Type", "text/event-stream")
 					for _, chunk := range strings.Split(strings.TrimSpace(sse[format]), "\n") {

@@ -1,12 +1,15 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -40,6 +43,7 @@ func (l *Library) SetTier(ctx context.Context, actor, key, id string, revision i
 			return c, ErrReuse
 		}
 		err = json.Unmarshal(result, &c)
+		c.keyDir = l.keyDir
 		return c, err
 	}
 	if err != sql.ErrNoRows {
@@ -69,30 +73,79 @@ func (l *Library) SetTier(ctx context.Context, actor, key, id string, revision i
 type StepPlan map[string]Connection
 
 func (l *Library) Steps(ctx context.Context, r Route, lead Connection) (StepPlan, error) {
+	return l.LaunchSteps(ctx, r, []Connection{lead}, false)
+}
+
+// LaunchSteps checks the entire approved advisor chain again at launch. A
+// fresh catalog, if required, is shared by all profiles of the subscription.
+func (l *Library) LaunchSteps(ctx context.Context, r Route, plan []Connection, requireCatalog bool) (StepPlan, error) {
 	if !r.Delegate {
 		return nil, nil
 	}
-	if r.Harness != "opencode" || lead.GatewayID == "" {
+	if len(plan) == 0 || r.Harness != "opencode" || len(r.Gateways) != 0 || plan[0].GatewayID == "" || plan[0].Format != Chat {
+		return nil, ErrRoute
+	}
+	lead := plan[0]
+	if len(plan) > 1 && !r.FallbackOnLimit {
 		return nil, ErrRoute
 	}
 	policy, err := LoadEgress()
 	if err != nil {
 		return nil, err
 	}
+	var listed map[string]ModelInfo
+	if requireCatalog {
+		// Check the binding before doing I/O, then recheck it in the launch snapshot.
+		current, err := l.Get(ctx, lead.ID)
+		if err != nil || !sameStepTarget(current, lead) {
+			return nil, ErrChanged
+		}
+		key, err := current.key()
+		if err != nil {
+			return nil, err
+		}
+		client, err := policy.client(current.BaseURL, true)
+		if err != nil {
+			return nil, err
+		}
+		defer client.CloseIdleConnections()
+		check, cancel := context.WithTimeout(ctx, 10*time.Second)
+		var detail string
+		listed, detail = current.catalog(check, key, client)
+		cancel()
+		if detail != "" {
+			return nil, fmt.Errorf("step catalog unavailable: %s", detail)
+		}
+	}
 	tx, err := l.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	var data []byte
+	var data, pins []byte
 	var saved Route
-	if tx.QueryRowContext(ctx, "SELECT data FROM fs_routes WHERE id=? AND data IS NOT NULL", r.ID).Scan(&data) != nil ||
-		json.Unmarshal(data, &saved) != nil || saved.Revision != r.Revision || saved.Harness != r.Harness || !saved.Delegate || !slices.Contains(saved.Connections, lead.ID) {
+	if tx.QueryRowContext(ctx, "SELECT data,pins FROM fs_routes WHERE id=? AND data IS NOT NULL", r.ID).Scan(&data, &pins) != nil ||
+		json.Unmarshal(data, &saved) != nil || !saved.valid() || saved.ID != r.ID || saved.Revision != r.Revision || saved.Harness != r.Harness || !saved.Delegate || saved.FallbackOnLimit != r.FallbackOnLimit {
 		return nil, ErrChanged
 	}
-	current, err := l.getConnection(ctx, tx, lead.ID)
-	if err != nil || current.Revision != lead.Revision || current.fingerprint() != lead.fingerprint() || current.GatewayID != lead.GatewayID || current.TierRevision != lead.TierRevision || current.Tier != lead.Tier || !current.Enabled {
+	targets, currentPins, err := saved.targets(ctx, tx, l)
+	if err != nil || !bytes.Equal(pins, currentPins) {
 		return nil, ErrChanged
+	}
+	for _, advisor := range plan {
+		index := slices.IndexFunc(targets, func(c Connection) bool { return c.ID == advisor.ID })
+		_, present := listed[advisor.Model]
+		if index < 0 || !sameStepTarget(targets[index], advisor) || !matchesTier(advisor.Tier, saved.MinTier) || requireCatalog && !present {
+			return nil, ErrChanged
+		}
+		ok, err := eligible(ctx, tx, targets[index], saved.Harness, policy)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrChanged
+		}
+		targets = targets[index+1:]
 	}
 	all, err := l.list(ctx, tx)
 	if err != nil {
@@ -101,7 +154,8 @@ func (l *Library) Steps(ctx context.Context, r Route, lead Connection) (StepPlan
 	options := StepPlan{}
 	live := map[string]bool{}
 	for _, c := range all {
-		if c.GatewayID != lead.GatewayID || c.Format != lead.Format || c.KeyRef != lead.KeyRef || c.BaseURL != lead.BaseURL || !slices.Contains(tiers, c.Tier) || !c.Enabled {
+		_, present := listed[c.Model]
+		if !sameSubscription(c, lead) || !slices.Contains(tiers, c.Tier) || !c.Enabled || requireCatalog && !present {
 			continue
 		}
 		ok, e := eligible(ctx, tx, c, r.Harness, policy)
@@ -140,6 +194,14 @@ func (l *Library) Steps(ctx context.Context, r Route, lead Connection) (StepPlan
 	return options, tx.Commit()
 }
 
+func sameSubscription(a, b Connection) bool {
+	return a.GatewayID == b.GatewayID && a.BaseURL == b.BaseURL && a.KeyRef == b.KeyRef && a.keyDir == b.keyDir && a.Format == b.Format
+}
+
+func sameStepTarget(a, b Connection) bool {
+	return sameSubscription(a, b) && a.Enabled && b.Enabled && a.ID == b.ID && a.Model == b.Model && a.Revision == b.Revision && a.Tier == b.Tier && a.TierRevision == b.TierRevision
+}
+
 // Prefer the most recent protocol outcome. Neither a catalog read nor a
 // successful test assigns quality. Only the operator's tier does that.
 func confirmed(ctx context.Context, tx *sql.Tx, c Connection, harness string) (bool, bool, error) {
@@ -166,4 +228,191 @@ func confirmed(ctx context.Context, tx *sql.Tx, c Connection, harness string) (b
 		}
 	}
 	return d.Status == "success" && d.HTTP == 200 && !d.ObservedAt.IsZero(), false, nil
+}
+
+// stepSession is owned by the serialized relay. A system marker alone is
+// insufficient: only an accepted advisor tool call opens a child turn.
+type stepSession struct {
+	slots                   map[string]int
+	seen                    map[string]bool
+	child, delegation, tool string
+}
+
+func (s *stepSession) authorize(payload map[string]json.RawMessage, model string, child bool) bool {
+	profile := "forge-advisor"
+	if child {
+		profile = model
+	}
+	if child != (s.child != "") || child && model != s.child {
+		return false
+	}
+	var messages []struct {
+		Role    string
+		Content json.RawMessage
+		ID      string `json:"tool_call_id"`
+	}
+	var system string
+	if json.Unmarshal(payload["messages"], &messages) != nil || len(messages) == 0 || messages[0].Role != "system" ||
+		json.Unmarshal(messages[0].Content, &system) != nil || !strings.HasPrefix(system, "Forge Spirits / "+profile+"\n") {
+		return false
+	}
+	if s.tool != "" {
+		last := messages[len(messages)-1]
+		if last.Role != "tool" || last.ID != s.tool {
+			return false
+		}
+	}
+	// The native schema advertises model overrides, background execution and
+	// session reuse. Offer only the synchronous, launch-scoped subset.
+	var tools []struct {
+		Type     string `json:"type"`
+		Function struct {
+			Name        string          `json:"name"`
+			Description string          `json:"description"`
+			Parameters  json.RawMessage `json:"parameters"`
+		} `json:"function"`
+	}
+	if json.Unmarshal(payload["tools"], &tools) != nil {
+		return false
+	}
+	hasDelegate := false
+	for i := range tools {
+		fn := &tools[i].Function
+		if fn.Name != "subagent" {
+			continue
+		}
+		if child || hasDelegate {
+			return false
+		}
+		hasDelegate = true
+		var names []string
+		for name := range s.slots {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		fn.Description = "Delegate one synchronous step to the profile for its minimum tier."
+		fn.Parameters, _ = json.Marshal(map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"agent", "description", "prompt"},
+			"properties": map[string]any{"agent": map[string]any{"type": "string", "enum": names},
+				"description": map[string]string{"type": "string"}, "prompt": map[string]string{"type": "string"}},
+		})
+	}
+	if !child && !hasDelegate {
+		return false
+	}
+	payload["tools"], _ = json.Marshal(tools)
+	return true
+}
+
+// Only delegated OpenCode Chat streams pass this barrier. Keep at most one
+// bounded response in memory until a clean EOF and [DONE]. Never release a
+// partial or unapproved tool call to the CLI, even when arguments span events.
+type stepReply struct {
+	wire             []byte
+	id, name, finish string
+	args             strings.Builder
+}
+
+func (r *stepReply) read(ctx context.Context, body io.Reader, m *meter) bool {
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := body.Read(buf)
+		if ctx.Err() != nil || n > 0 && !m.feed(buf[:n], true) {
+			return false
+		}
+		if err != nil {
+			if err == io.EOF {
+				m.finish(true)
+			}
+			return m.obs.Outcome == "success"
+		}
+	}
+}
+
+func (r *stepReply) event(raw []byte) bool {
+	if len(r.wire)+len(raw) > 8<<20 {
+		return false
+	}
+	r.wire = append(r.wire, raw...)
+	var data []byte
+	for line := range bytes.SplitSeq(raw, []byte("\n")) {
+		if value, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			data = append(data, value...)
+			data = append(data, '\n')
+		}
+	}
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || bytes.Equal(data, []byte("[DONE]")) {
+		return true
+	}
+	var chunk struct {
+		Choices []struct {
+			Index  int
+			Finish string `json:"finish_reason"`
+			Delta  struct {
+				Legacy json.RawMessage `json:"function_call"`
+				Calls  []struct {
+					Index    int
+					ID, Type string
+					Function struct{ Name, Arguments string }
+				} `json:"tool_calls"`
+			}
+		}
+	}
+	if json.Unmarshal(data, &chunk) != nil || len(chunk.Choices) > 1 {
+		return false
+	}
+	if len(chunk.Choices) == 0 {
+		return true
+	} // usage
+	c := chunk.Choices[0]
+	if c.Index != 0 || r.finish != "" || len(c.Delta.Calls) > 1 || len(c.Delta.Legacy) > 0 && string(c.Delta.Legacy) != "null" {
+		return false
+	}
+	r.finish = c.Finish
+	if len(c.Delta.Calls) == 1 {
+		call := c.Delta.Calls[0]
+		if call.Index != 0 || call.Type != "" && call.Type != "function" || call.ID != "" && r.id != "" || call.Function.Name != "" && r.name != "" {
+			return false
+		}
+		r.id += call.ID
+		r.name += call.Function.Name
+		r.args.WriteString(call.Function.Arguments)
+	}
+	return true
+}
+
+func (s *stepSession) accept(r *stepReply) bool {
+	if r.finish == "stop" && r.id == "" && r.name == "" && r.args.Len() == 0 {
+		s.child, s.tool, s.delegation = "", s.delegation, ""
+		return true
+	}
+	if r.finish != "tool_calls" || r.id == "" || len(r.id) > 256 || s.seen[r.id] {
+		return false
+	}
+	var args map[string]json.RawMessage
+	if json.Unmarshal([]byte(r.args.String()), &args) != nil || args == nil {
+		return false
+	}
+	switch r.name {
+	case "subagent":
+		if s.child != "" || len(args) != 3 {
+			return false
+		}
+		var task map[string]string
+		if json.Unmarshal([]byte(r.args.String()), &task) != nil || strings.TrimSpace(task["description"]) == "" || strings.TrimSpace(task["prompt"]) == "" {
+			return false
+		}
+		agent := task["agent"]
+		if _, ok := s.slots[agent]; !ok {
+			return false
+		}
+		s.child, s.delegation, s.tool = agent, r.id, ""
+	case "read", "grep", "glob", "edit", "write", "shell":
+		s.tool = r.id
+	default:
+		return false
+	}
+	s.seen[r.id] = true
+	return true
 }

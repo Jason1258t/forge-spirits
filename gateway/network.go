@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-
 	"slices"
 	"strings"
 	"sync"
@@ -154,7 +153,8 @@ func (c Connection) catalogPage(ctx context.Context, key string, cl *http.Client
 
 // Observation intentionally contains no prompts, output, headers or URLs.
 type Observation struct {
-	HTTPStatus                                      int // Zero when no upstream response was observed.
+	RequestModel                                    string // Logical model, including the selected step before advisor failover.
+	HTTPStatus                                      int    // Zero when no upstream response was observed.
 	RequestID, CallID, Outcome, Model, ConnectionID string
 	TTFTMs, OutputTokens                            *int64
 	revision                                        int64
@@ -167,7 +167,12 @@ type Relay struct {
 	BaseURL, Token string
 	server         *http.Server
 	clients        []*http.Client
+	stepsDone      *atomic.Bool
 }
+
+// StepsComplete reports a delivered final advisor response, never task quality.
+// Check it after Close: OpenCode can exit cleanly after a failed subagent.
+func (r *Relay) StepsComplete() bool { return r.stepsDone != nil && r.stepsDone.Load() }
 
 func (r *Relay) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -211,25 +216,27 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 	c := routes[0]
 	advisorCount := len(routes)
 	slots := map[string]int{}
+	var done *atomic.Bool
 	if len(steps) > 0 {
+		done = new(atomic.Bool)
 		if c.GatewayID == "" || c.Format != Chat {
 			return nil, ErrInvalid
 		}
 		for _, lead := range routes {
-			if lead.Tier != "S" && lead.Tier != "A" {
+			if !sameSubscription(lead, c) || !matchesTier(lead.Tier, "A") {
 				return nil, ErrInvalid
 			}
 		}
 		for tier, step := range steps {
 			name := "forge-tier-" + strings.ToLower(tier)
-			if name == c.Model || !slices.Contains(tiers, tier) || !slices.Contains(tiers, step.Tier) || slices.Index(tiers, step.Tier) > slices.Index(tiers, tier) || step.GatewayID != c.GatewayID || step.BaseURL != c.BaseURL || step.KeyRef != c.KeyRef || !step.Enabled || step.Format != Chat {
+			if name == c.Model || !slices.Contains(tiers, tier) || !matchesTier(step.Tier, tier) || !sameSubscription(step, c) || !step.Enabled {
 				return nil, ErrInvalid
 			}
 			i := slices.IndexFunc(routes, func(r Connection) bool { return r.ID == step.ID })
 			if i < 0 {
 				i = len(routes)
 				routes = append(routes, step)
-			} else if routes[i].fingerprint() != step.fingerprint() || routes[i].Tier != step.Tier {
+			} else if !sameStepTarget(routes[i], step) {
 				return nil, ErrInvalid
 			}
 			slots[name] = i
@@ -257,6 +264,7 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 		}
 		keys[i] = k
 	}
+	state := stepSession{slots: slots, seen: map[string]bool{}}
 	var serial sync.Mutex
 	advisor := 0
 	first := true
@@ -310,23 +318,6 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 			deny(400)
 			return
 		}
-		if len(slots) > 0 {
-			// The native subagent tool accepts a model override. Check the actual
-			// profile system prompt as well so an S step cannot be sent to a B alias.
-			profile := "forge-advisor"
-			if child {
-				profile = model
-			}
-			var messages []struct {
-				Role    string
-				Content json.RawMessage
-			}
-			var system string
-			if json.Unmarshal(payload["messages"], &messages) != nil || len(messages) == 0 || messages[0].Role != "system" || json.Unmarshal(messages[0].Content, &system) != nil || !strings.HasPrefix(system, "Forge Spirits / "+profile+"\n") {
-				deny(403)
-				return
-			}
-		}
 		// A second request is never allowed to race the initial route choice.
 		serial.Lock()
 		defer serial.Unlock()
@@ -336,13 +327,19 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 		// A CLI may automatically retry errors, even after truncated streams.
 		// Stop this session at the gateway boundary. Only an explicit first
 		// request 429 failover below may advance to another provider.
-		if blocked {
+		if blocked || done != nil && done.Load() {
 			deny(http.StatusConflict)
 			return
 		}
 		current := advisor
+		requestModel := c.Model
 		if child {
 			current = slot
+			requestModel = routes[slot].Model
+		}
+		if done != nil && !state.authorize(payload, model, child) {
+			deny(http.StatusForbidden)
+			return
 		}
 		portable := !child && first && advisorCount > 1 && statelessRequest(b)
 		first = false
@@ -402,7 +399,7 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 					req.Header.Set(h, v)
 				}
 			}
-			obs = Observation{RequestID: logical, CallID: rand.Text(), Outcome: "unknown", Model: target.Model, ConnectionID: target.ID}
+			obs = Observation{RequestModel: requestModel, RequestID: logical, CallID: rand.Text(), Outcome: "unknown", Model: target.Model, ConnectionID: target.ID}
 			started = time.Now()
 			req.GetBody = nil // Never replay an inference body on a stale connection.
 			res, e = clients[current].Do(req)
@@ -449,6 +446,27 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 			deny(502)
 			return
 		}
+		if done != nil {
+			reply := stepReply{}
+			meter := meter{start: started, obs: &obs, format: Chat, dispatch: reply.event}
+			if !stream || !reply.read(callCtx, res.Body, &meter) {
+				deny(http.StatusBadGateway)
+				return
+			}
+			if !state.accept(&reply) {
+				obs.Outcome = "error"
+				deny(http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Content-Type", ct)
+			n, err := w.Write(reply.wire)
+			if err != nil || n != len(reply.wire) || http.NewResponseController(w).Flush() != nil || callCtx.Err() != nil {
+				obs.Outcome = "unknown"
+				return
+			}
+			done.Store(!child && reply.finish == "stop")
+			return
+		}
 		w.Header().Set("Content-Type", ct)
 		w.WriteHeader(res.StatusCode)
 		meter := meter{start: started, obs: &obs, format: c.Format}
@@ -483,7 +501,7 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(handle), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	go srv.Serve(ln)
-	return &Relay{base, token, srv, clients}, nil
+	return &Relay{base, token, srv, clients, done}, nil
 }
 
 // Decode strings so JSON escapes cannot hide tool results. The first request

@@ -141,6 +141,10 @@ func (c Config) prepare(profile string) (*exec.Cmd, error) {
 				"models":   models,
 			}},
 		}
+		// OpenCode exposes its built-in subagents even with no custom agents.
+		if len(c.StepTiers) == 0 {
+			config["permissions"] = []map[string]string{{"action": "subagent", "resource": "*", "effect": "deny"}}
+		}
 		data, err := json.Marshal(config)
 		if err != nil {
 			return nil, err

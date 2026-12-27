@@ -65,6 +65,9 @@ func startAnalytics(path, summary, origin, harness, model string) *observations 
 		defer db.Close()
 		for o := range queue {
 			request := analytics.Event{ID: "req-" + o.RequestID, Origin: origin, Model: model, Harness: harness, Kind: "request", RequestID: o.RequestID}
+			if o.RequestModel != "" {
+				request.Model = o.RequestModel
+			}
 			call := request
 			call.ID, call.Kind, call.Model = "call-"+o.CallID, "call", o.Model
 			call.CallID, call.Outcome = o.CallID, o.Outcome
