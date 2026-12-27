@@ -139,3 +139,47 @@ test('availability · newest evidence, admission and active CLI exclusion take p
     ),
   ).not.toBe(0)
 })
+
+test('speed orders medians by unit, keeps unknowns last and never pools CLI samples', () => {
+  const d = (median: number, lastAt = success.observedAt) => ({ median, lastAt, samples: 1, p95: null })
+  const stats = (rate: number, ttft: number, lastAt?: string) => ({
+    calls: 2,
+    errors: 1,
+    unknown: 0,
+    ttftP95Ms: null,
+    outputTokens: null,
+    speed: { calls: 2, successes: 1, tokensPerSecond: d(rate, lastAt), ttftMs: d(ttft, lastAt) },
+  })
+  const a = {
+    ...row,
+    harnesses: ['opencode', 'deepseek'],
+    inference: [
+      { ...success, stats: stats(50, 1500) },
+      { ...success, harness: 'deepseek', stats: stats(1, 5, '2026-03-02T00:00:00Z') },
+    ],
+  }
+  const b = { ...row, connectionId: 'sybil', inference: [{ ...success, stats: stats(5, 150) }] }
+  expect(modelEntries({ items: [a, b] })).toEqual([a, b])
+  const sort = (cli: string, order: Parameters<typeof compareModels>[2]) =>
+    [row, a, b]
+      .map((r) => routeView(r, cli, 0))
+      .sort((x, y) => compareModels(x, y, order))
+      .map((v) => v.row)
+  expect(sort('opencode', 'tokensPerSecond')).toEqual([a, b, row])
+  expect(sort('opencode', 'ttftMs')).toEqual([b, a, row])
+  expect(sort('', 'tokensPerSecond')).toEqual([b, a, row])
+  expect(sort('', 'ttftMs')).toEqual([a, b, row])
+  for (const invalid of [
+    { median: NaN },
+    { samples: 2 },
+    { lastAt: 'yesterday' },
+    { median: -2 },
+    { p95: 100 },
+  ]) {
+    const bad = stats(1, 2)
+    Object.assign(bad.speed.ttftMs, invalid)
+    expect(() =>
+      modelEntries({ items: [{ ...row, inference: [{ ...success, stats: bad }] }] }),
+    ).toThrow()
+  }
+})

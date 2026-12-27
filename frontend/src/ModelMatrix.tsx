@@ -9,6 +9,9 @@ import { HarnessSelect, ModuleError, useCatalogProbe, ModelSort, useExclusionClo
 import {
   availability,
   compareModels,
+  isMetric,
+  latestMetric,
+  type Metric,
   type ModelOrder,
   tierNames,
   tierLabel,
@@ -61,7 +64,9 @@ function LocalTime({ value }: { value: string }) {
   )
 }
 
-function Calls({ calls }: Pick<ReturnType<typeof routeView>, 'calls'>) {
+function Calls({ view, metric }: { view: ReturnType<typeof routeView>; metric?: Metric }) {
+  const { calls } = view
+  const selected = metric && latestMetric(view, metric)
   if (!calls.length) return <span data-color="muted">Нет наблюдений</span>
   return calls.map((call) => {
     const [label, color] = inferenceStates[call.status]
@@ -71,7 +76,11 @@ function Calls({ calls }: Pick<ReturnType<typeof routeView>, 'calls'>) {
           <b>{harnessName(call.harness)}</b> <strong data-color={color}>{label}</strong>
         </div>
         <LocalTime value={call.observedAt} />
-        <WireStats stats={call.stats} />
+        <WireStats
+          stats={call.stats}
+          metric={metric}
+          selected={!!selected && metric !== undefined && call.stats?.speed?.[metric] === selected}
+        />
         {call.reason && <p>{inferenceReasons[call.reason]}</p>}
         {call.status === 'unknown' && (
           <p>Перед повтором сверьте сессию, изменения файлов и внешние действия инструментов.</p>
@@ -150,9 +159,10 @@ export function ModelMatrix() {
     if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
   }
   const visible = matched.filter((view) => !onlyReady || availability(view) === 0)
+  const across = isMetric(order) && !combined && !gateway
   const groups = new Map<string, typeof visible>()
   for (const view of visible) {
-    const key = combined ? routeId : (byId.get(view.row.connectionId)?.gatewayId ?? '')
+    const key = across ? '' : combined ? routeId : (byId.get(view.row.connectionId)?.gatewayId ?? '')
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(view)
   }
@@ -324,6 +334,13 @@ export function ModelMatrix() {
         </div>
       ) : (
         <>
+          {isMetric(order) && (
+            <p className={c.legend}>
+              Сравниваем медианы успешных рабочих вызовов. Без фильтра CLI выделен последний измеренный
+              CLI для каждой модели. Сначала идут модели с замерами. Скорость в токенах оценочная. Объём
+              ответа и нагрузка влияют на результат.
+            </p>
+          )}
           <p className={c.legend}>
             {order === 'tier'
               ? 'Внутри каждого тира сначала идут доступные модели. '
@@ -371,7 +388,8 @@ export function ModelMatrix() {
                       </tr>
                     )}
                     {!hidden &&
-                      entries.map(({ row, calls }, i) => {
+                      entries.map((view, i) => {
+                        const { row } = view
                         const found = byId.get(row.connectionId)
                         const item = found?.model === row.model ? found : undefined
                         return (
@@ -390,7 +408,7 @@ export function ModelMatrix() {
                               <th scope="row">
                                 {item?.gatewayId ? (
                                   <>
-                                    {combined && (
+                                    {(combined || across) && (
                                       <small>
                                         {item.name} · {item.gatewayId}
                                       </small>
@@ -415,7 +433,7 @@ export function ModelMatrix() {
                               <td className={c.compatible}>
                                 <span className={c.mobileTitle}>Совместимость</span>
                                 <div>
-                                  {(group ? row.harnesses : harnesses).map((h) => {
+                                  {(group || item?.gatewayId ? row.harnesses : harnesses).map((h) => {
                                     const supported = row.harnesses.includes(h)
                                     const Icon = supported ? Check : Minus
                                     return (
@@ -433,7 +451,7 @@ export function ModelMatrix() {
                               </td>
                               <td className={c.catalog}>
                                 <span className={c.mobileTitle}>Каталог и время проверки</span>
-                                {group ? (
+                                {group || item?.gatewayId ? (
                                   <>
                                     <strong title={row.detail} data-color={catalogStates[row.status][1]}>
                                       {catalogStates[row.status][0]}
@@ -457,7 +475,7 @@ export function ModelMatrix() {
                               </td>
                               <td className={c.inference}>
                                 <span className={c.mobileTitle}>Последний вызов модели по CLI</span>
-                                <Calls calls={calls} />
+                                <Calls view={view} metric={isMetric(order) ? order : undefined} />
                               </td>
                             </tr>
                           </Fragment>

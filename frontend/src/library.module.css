@@ -612,6 +612,17 @@
 .probe button {
   font-size: 12px;
 }
+.selectedSpeed > small {
+  color: #d4cbff;
+  font-weight: 700;
+}
+.speedDetails {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.speedDetails summary {
+  cursor: pointer;
+}
 .call + .call {
   margin-top: 12px;
   border-top: 1px solid var(--edge);

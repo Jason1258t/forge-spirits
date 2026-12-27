@@ -36,15 +36,51 @@ function timestamp(value: string | null) {
 }
 
 const text = (value: string) => typeof value === 'string' && !!value.trim()
+export const metrics = {
+  tokensPerSecond: ['Генерация ≈', 'ток/с', -1],
+  charsPerSecond: ['Текст', 'симв/с', -1],
+  ttftMs: ['Первый текст', 'мс', 1],
+  durationMs: ['Весь ответ', 'мс', 1],
+  maxGapMs: ['Макс. пауза', 'мс', 1],
+} as const
+export type Metric = keyof typeof metrics
+export const metricKeys = Object.keys(metrics) as Metric[]
+const count = (n: number) => Number.isSafeInteger(n) && n >= 0
+const measure = (n: number) => Number.isFinite(n) && n >= 0
+function validSpeed(speed: components['schemas']['SpeedStats'] | undefined, calls: number) {
+  if (speed === undefined) return true
+  return (
+    speed &&
+    count(speed.calls) &&
+    speed.calls > 0 &&
+    speed.calls <= calls &&
+    count(speed.successes) &&
+    speed.successes <= speed.calls &&
+    metricKeys.every((key) => {
+      const d = speed[key]
+      return (
+        d === undefined ||
+        (d &&
+          count(d.samples) &&
+          d.samples > 0 &&
+          d.samples <= speed.successes &&
+          measure(d.median) &&
+          (d.samples < 20 ? d.p95 === null : d.p95 !== null && measure(d.p95) && d.p95 >= d.median) &&
+          d.lastAt !== null &&
+          timestamp(d.lastAt))
+      )
+    })
+  )
+}
 function validStats(stats: Inference['stats']) {
   if (stats === undefined) return true
-  const count = (n: number) => Number.isSafeInteger(n) && n >= 0
   return (
     stats &&
     [stats.calls, stats.unknown, stats.errors].every(count) &&
     stats.calls > 0 &&
     stats.calls <= 100 &&
     stats.unknown + stats.errors <= stats.calls &&
+    validSpeed(stats.speed, stats.calls) &&
     (stats.outputTokens === null || count(stats.outputTokens)) &&
     (stats.ttftP95Ms === null || count(stats.ttftP95Ms))
   )
@@ -148,6 +184,11 @@ export const sortModes = {
   availability: 'Сначала доступные',
   name: 'По имени',
   calls: 'По вызовам CLI',
+  tokensPerSecond: 'Больше ток/с',
+  charsPerSecond: 'Больше симв/с',
+  ttftMs: 'Быстрее первый текст',
+  durationMs: 'Быстрее весь ответ',
+  maxGapMs: 'Короче паузы',
 }
 export type ModelOrder = keyof typeof sortModes
 
@@ -173,9 +214,35 @@ export function availability(view: View) {
   return limited ? 3 : 4
 }
 const levels = [...Object.keys(tierNames), '']
+export function isMetric(order: ModelOrder): order is Metric {
+  return Object.hasOwn(metrics, order)
+}
+
+// With no CLI filter use the most recently measured CLI for this metric.
+// Never pool medians across CLIs or replace missing token counts with characters.
+export function latestMetric(view: View, key: Metric) {
+  let latest: components['schemas']['SpeedDistribution'] | undefined
+  for (const call of view.calls) {
+    const d = call.stats?.speed?.[key]
+    if (
+      d &&
+      view.row.harnesses.includes(call.harness) &&
+      (!latest || Date.parse(d.lastAt) > Date.parse(latest.lastAt))
+    )
+      latest = d
+  }
+  return latest
+}
+
 export function compareModels(a: View, b: View, order: ModelOrder) {
   const alpha = () => a.row.model.localeCompare(b.row.model)
   if (order === 'name') return alpha()
+  if (isMetric(order)) {
+    const x = latestMetric(a, order),
+      y = latestMetric(b, order)
+    if (!x || !y) return Number(!x) - Number(!y) || alpha()
+    return (x.median - y.median) * metrics[order][2] || alpha()
+  }
   const working = () => a.priority - b.priority || b.lastSuccess - a.lastSuccess
   if (order === 'calls') return working() || alpha()
   const tier = order === 'tier' ? levels.indexOf(a.row.tier ?? '') - levels.indexOf(b.row.tier ?? '') : 0

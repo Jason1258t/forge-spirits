@@ -11,7 +11,16 @@ import {
   type Connection,
   type Format,
 } from './library'
-import { tierLabel, catalogStates, inferenceReasons, inferenceStates, type ModelEntry } from './matrix'
+import {
+  metrics,
+  metricKeys,
+  type Metric,
+  tierLabel,
+  catalogStates,
+  inferenceReasons,
+  inferenceStates,
+  type ModelEntry,
+} from './matrix'
 import { ErrorBox, Modal } from './ui'
 import type { S } from './types'
 import c from './library.module.css'
@@ -248,15 +257,76 @@ export function ModelDetails({ item }: { item: Connection }) {
     </>
   )
 }
-export function WireStats({ stats }: { stats?: S['PoolStats'] }) {
-  if (!stats) return null
+const speedNumber = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 4 })
+function Measurement({ speed, field }: { speed: S['SpeedStats']; field: Metric }) {
+  const d = speed[field]
+  const [name, unit] = metrics[field]
+  if (!d) return <small>{name} —</small>
   return (
-    <small title="До 100 последних физических вызовов для этой модели и CLI">
-      Вызовы {stats.calls} · ошибки {stats.errors} · неизвестно {stats.unknown}
+    <small>
+      {name} {speedNumber.format(d.median)} {unit} · {d.samples}/{speed.calls}
+      {d.p95 !== null && (
+        <>
+          {' '}
+          · p95 {speedNumber.format(d.p95)} {unit}
+        </>
+      )}
       <br />
-      TTFT p95 {stats.ttftP95Ms == null ? '—' : stats.ttftP95Ms + ' мс'} · выход{' '}
-      {stats.outputTokens == null ? '—' : number(stats.outputTokens)}
+      <time dateTime={d.lastAt}>{new Date(d.lastAt).toLocaleString('ru-RU')}</time>
     </small>
+  )
+}
+export function WireStats({
+  stats,
+  metric,
+  selected,
+}: {
+  stats?: S['PoolStats']
+  metric?: Metric
+  selected?: boolean
+}) {
+  const speed = stats?.speed
+  const main =
+    metric ??
+    (speed?.tokensPerSecond
+      ? 'tokensPerSecond'
+      : speed?.charsPerSecond
+        ? 'charsPerSecond'
+        : speed?.ttftMs
+          ? 'ttftMs'
+          : 'durationMs')
+  if (!stats) return metric ? <small>Нет замеров</small> : null
+  return (
+    <>
+      {speed ? (
+        <>
+          <div className={selected ? c.selectedSpeed : undefined}>
+            <Measurement speed={speed} field={main} />
+          </div>
+          <details className={c.speedDetails}>
+            <summary>
+              Рабочие вызовы · успешно {speed.successes} из {speed.calls}
+            </summary>
+            <small>Медиана · замеры / вызовы · p95 от 20 замеров · последний замер</small>
+            {metricKeys
+              .filter((k) => k !== main)
+              .map((k) => (
+                <div key={k}>
+                  <Measurement speed={speed} field={k} />
+                </div>
+              ))}
+          </details>
+        </>
+      ) : (
+        metric && <small>Нет замеров</small>
+      )}
+      <small title="До 100 последних физических вызовов для этой модели и CLI">
+        Вызовы {stats.calls} · ошибки {stats.errors} · неизвестно {stats.unknown}
+        <br />
+        TTFT p95 {stats.ttftP95Ms == null ? '—' : stats.ttftP95Ms + ' мс'} · выход{' '}
+        {stats.outputTokens == null ? '—' : number(stats.outputTokens)}
+      </small>
+    </>
   )
 }
 export function TestResult({ value }: { value?: S['Diagnostic'] }) {
