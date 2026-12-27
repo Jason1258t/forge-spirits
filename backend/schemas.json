@@ -580,6 +580,8 @@
             "type": "string",
             "enum": [
               "http_429",
+              "wake_limit",
+              "free_capacity_full",
               "deadline_exceeded",
               "canceled"
             ],

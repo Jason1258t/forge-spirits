@@ -3,6 +3,7 @@ package worker
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -20,6 +21,8 @@ type contractorProgress struct {
 	Stages        [runner.StageCount]time.Time
 	InterruptedAt time.Time
 	Stop          string
+	RetryAfter    time.Time `json:",omitzero"`
+	Calls         int64     `json:",omitempty"`
 }
 
 func (job *process) observe(stage runner.Stage) {
@@ -47,6 +50,10 @@ func (job *process) collect(p *contractorProgress) bool {
 	}
 }
 
+func (p *contractorProgress) setLimit(limit *runner.LimitReceipt) {
+	p.Stop, p.RetryAfter, p.Calls = limit.Reason, limit.RetryAfter, limit.Calls
+}
+
 func (a *attempt) noteInterruption() {
 	if a.Git == nil || a.SessionID == "" || !a.Git.Progress.InterruptedAt.IsZero() {
 		return
@@ -59,7 +66,14 @@ func (a *attempt) noteInterruption() {
 	case a.Git.Result.Reason == "base_changed":
 		p.Stop = "base"
 	case a.Stage == "running":
-		p.Stop = "process"
+		if p.Stop == "" {
+			p.Stop = "process"
+			if a.Git.Isolation == "trusted" {
+				if limit := runner.ReadLimit(a.Workspace); limit != nil {
+					p.setLimit(limit)
+				}
+			}
+		}
 	default:
 		p.Stop = "unconfirmed"
 	}
@@ -67,6 +81,11 @@ func (a *attempt) noteInterruption() {
 
 func (p contractorProgress) stopText() string {
 	switch p.Stop {
+	case "sybil_not_live":
+		return "Sybil не подтвердил serving=live для доступных моделей. Проверьте каталог и разрешение на /hub/catalog. Попытка сохранена без вызова модели."
+	case "http_429", "wake_limit", "free_capacity_full":
+		reason := map[string]string{"wake_limit": "Исчерпан лимит пробуждений модели.", "free_capacity_full": "Все бесплатные мощности заняты.", "http_429": "Провайдер отклонил запрос."}[p.Stop]
+		return fmt.Sprintf("HTTP 429. %s Вызовов модели в попытке %d. Повтор не раньше %s. Рабочая копия сохранена. Перед новым запуском сверьте последствия через attempt inspect.", reason, p.Calls, p.RetryAfter.UTC().Format(time.RFC3339Nano))
 	case "lease":
 		return "Назначение не удалось продлить. Сверьте владельца и последствия запуска перед новой попыткой."
 	case "base":

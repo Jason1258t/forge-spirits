@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,12 +15,23 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
 func main() {
 	if e := run(); e != nil {
+		var limit *gateway.Limit
+		if errors.As(e, &limit) && os.Getenv("FS_LIMIT_RECEIPT") == "1" {
+			// Only the trusted parent has this HOME. The CLI has its own home.
+			path := filepath.Join(os.Getenv("HOME"), "gateway-limit.json")
+			if f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600); err == nil {
+				_ = json.NewEncoder(f).Encode(limit)
+				_ = f.Sync()
+				_ = f.Close()
+			}
+		}
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}
@@ -65,6 +77,12 @@ func run() error {
 		return err
 	}
 	defer lib.Close()
+	prepareCtx, finishPrepare := context.WithDeadline(ctx, started.Add(*timeout))
+	err = lib.PrepareLaunch(prepareCtx, *profile, strings.Split(*routes, ","))
+	finishPrepare()
+	if err != nil {
+		return err
+	}
 	var plan []gateway.Connection
 	var saved gateway.Route
 	if *profile != "" {
@@ -198,18 +216,20 @@ func run() error {
 	defer stats.finish()
 	// The relay serializes observations across all routes, including failover.
 	var calls int64
-	var answered bool
+	var refusal atomic.Pointer[gateway.Limit]
 	observe := func(o gateway.Observation) {
 		o.Origin = *origin
 		calls++
-		if o.Outcome == "success" {
-			answered = true
-		} else {
+		if o.Outcome != "success" {
 			// Only a complete initial 429 can still have an approved fallback.
 			// Stop the CLI before a slow observation write allows it to carry on
 			// after a truncated response or a provider error inside HTTP 200.
-			terminal := answered || o.Outcome == "unknown" || o.HTTPStatus != 429 || saved.Delegate && (calls >= *budget || calls >= int64(len(plan)))
+			terminal := !o.Fallback
 			if terminal {
+				if limit := o.Limit(); limit != nil {
+					limit.Calls = calls
+					refusal.Store(limit)
+				}
 				cancel()
 			}
 			fmt.Fprintf(os.Stderr, "gateway call %s outcome=%s http=%d calls=%d/%d\n", o.CallID, o.Outcome, o.HTTPStatus, calls, *budget)
@@ -253,6 +273,9 @@ func run() error {
 		err = errors.Join(err, sandboxchildren.Collect())
 	}
 	relay.Close()
+	if limit := refusal.Load(); limit != nil {
+		return limit
+	}
 	if context.Cause(session) == budgetErr {
 		return errors.Join(budgetErr, err)
 	}

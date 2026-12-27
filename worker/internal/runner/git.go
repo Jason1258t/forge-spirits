@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,9 +15,11 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 type Result struct {
+	Limit  *LimitReceipt `json:",omitempty"`
 	Reason string
 	SHA256 string
 	Tree   string
@@ -125,6 +128,12 @@ func (p Profile) execute(ctx context.Context, root string, task []byte, confirm 
 	r.Reason = "contractor_failed"
 	observed(ctx, Harness)
 	if p.invoke(ctx, work.dir, filepath.Join(root, "home"), p.Argv, task) != nil {
+		if p.Isolation == "trusted" {
+			if wait := ReadLimit(root); wait != nil {
+				r.Reason = "gateway_limit"
+				r.Limit = wait
+			}
+		}
 		return
 	}
 	r.Reason = "unsafe_changes"
@@ -248,4 +257,41 @@ func Cleanup(root, owner, seal string) bool {
 		return false
 	}
 	return os.RemoveAll(root) == nil
+}
+
+type LimitReceipt struct {
+	Reason     string
+	RetryAfter time.Time
+	Calls      int64
+}
+
+// ReadLimit reads only the parent's bounded refusal receipt. A malformed
+// file, tool stderr or a CLI exit code cannot authorize continuation.
+func ReadLimit(root string) *LimitReceipt {
+	path := filepath.Join(root, "home", "gateway-limit.json")
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Size() > 512 {
+		return nil
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 513))
+	var l LimitReceipt
+	if err != nil || len(b) > 512 || json.Unmarshal(b, &l) != nil || l.Calls < 0 || l.Calls > 10000 || time.Until(l.RetryAfter) > 7*24*time.Hour {
+		return nil
+	}
+	switch l.Reason {
+	case "http_429", "wake_limit", "free_capacity_full":
+		if !l.RetryAfter.IsZero() {
+			return &l
+		}
+	case "sybil_not_live":
+		if l.Calls == 0 && l.RetryAfter.IsZero() {
+			return &l
+		}
+	}
+	return nil
 }

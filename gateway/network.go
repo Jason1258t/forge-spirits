@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,7 +42,7 @@ func (c Connection) checkCatalog(ctx context.Context) Probe {
 	p := Probe{Detail: "missing_key_or_binding"}
 	if key, e := c.key(); e == nil {
 		p.Detail = c.probe(ctx, key)
-		p.OK = p.Detail == "model_listed"
+		p.OK = listedDetail(p.Detail)
 	}
 	p.LatencyMS = time.Since(start).Milliseconds()
 	return p
@@ -60,8 +61,8 @@ func (c Connection) probeCatalog(ctx context.Context, key string, cl *http.Clien
 	if detail != "" {
 		return detail
 	}
-	if _, ok := models[c.Model]; ok {
-		return "model_listed"
+	if m, ok := models[c.Model]; ok {
+		return m.detail()
 	}
 	return "model_not_listed"
 }
@@ -95,6 +96,9 @@ func (c Connection) catalog(ctx context.Context, key string, cl *http.Client) (m
 			}
 		}
 		if !body.HasMore {
+			if c.BaseURL == sybilBase {
+				applyServing(models, sybilServing(ctx))
+			}
 			return models, ""
 		}
 		if c.Format != Messages || body.LastID == cursor || len(body.Data) == 0 || body.LastID != body.Data[len(body.Data)-1].ID {
@@ -155,6 +159,7 @@ func (c Connection) catalogPage(ctx context.Context, key string, cl *http.Client
 
 // Observation intentionally contains no prompts, output, headers or URLs.
 type Observation struct {
+	Fallback                                        bool   // relay will advance to an approved first-request alternative
 	Origin                                          string // Set by the harness. Only explicit live observations enter speed statistics.
 	RequestModel                                    string // Logical model, including the selected step before advisor failover.
 	HTTPStatus                                      int    // Zero when no upstream response was observed.
@@ -379,10 +384,10 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 		var res *http.Response
 		var obs Observation
 		report := func(target Connection, retryHeader string) {
+			obs.complete(target, retryHeader)
 			if observe == nil {
 				return
 			}
-			obs.complete(target, retryHeader)
 			// Only the relay's own context establishes timeout or cancellation.
 			// No diagnosis from status text, provider bodies or elapsed time.
 			if obs.Outcome == "unknown" {
@@ -445,17 +450,23 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 			obs.Outcome = "error"
 			if res.StatusCode == http.StatusTooManyRequests {
 				// A truncated or streaming rejection isn't a safe replay point.
-				n, readErr := io.Copy(io.Discard, io.LimitReader(res.Body, (1<<20)+1))
-				if readErr != nil || n > 1<<20 || strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
+				body, readErr := io.ReadAll(io.LimitReader(res.Body, (1<<20)+1))
+				if readErr != nil || len(body) > 1<<20 || strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
 					obs.Outcome = "unknown"
+				} else {
+					obs.reason = rejectionReason(body)
 				}
 			}
 			res.Body.Close()
+			obs.Fallback = res.StatusCode == 429 && obs.Outcome == "error" && portable && current+1 < advisorCount && budget.Load() > 0 && callCtx.Err() == nil
 			report(target, res.Header.Get("Retry-After"))
-			if res.StatusCode == 429 && obs.Outcome == "error" && portable && current+1 < advisorCount && budget.Load() > 0 && callCtx.Err() == nil {
+			if obs.Fallback && callCtx.Err() == nil {
 				current++
 				advisor = current
 				continue
+			}
+			if limit := obs.Limit(); limit != nil {
+				w.Header().Set("Retry-After", strconv.FormatInt(int64((obs.delay+time.Second-1)/time.Second), 10))
 			}
 			code := res.StatusCode
 			if code < 400 {

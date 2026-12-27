@@ -9,10 +9,24 @@ type Inference = components['schemas']['InferenceObservation']
 export type ModelEntry = components['schemas']['ModelMatrixItem']
 
 export const inferenceReasons = {
+  wake_limit: 'HTTP 429 · Исчерпан лимит пробуждений модели.',
+  free_capacity_full: 'HTTP 429 · Все бесплатные мощности заняты.',
   http_429: 'HTTP 429 · Запрос отклонён. Остаток квоты неизвестен.',
   deadline_exceeded: 'Истекло время ожидания вызова на шлюзе.',
   canceled: 'Ожидание вызова отменено.',
 } satisfies Record<NonNullable<Inference['reason']>, string>
+
+function isLimit(reason: Inference['reason']) {
+  return reason === 'http_429' || reason === 'wake_limit' || reason === 'free_capacity_full'
+}
+
+export function catalogLabel(row: ModelEntry) {
+  if (row.status === 'listed' && row.detail === 'sybil_live') return 'В сети (live)'
+  if (row.status === 'unavailable' && row.detail === 'sybil_sleeping') return 'Спит'
+  if (row.status === 'unavailable' && row.detail === 'sybil_coming_soon') return 'Скоро появится'
+  if (row.status === 'unknown' && row.detail === 'sybil_unknown') return 'Нет отметки live'
+  return catalogStates[row.status][0]
+}
 
 export const catalogStates = {
   listed: ['В каталоге', 'green'],
@@ -98,7 +112,7 @@ function validInference(calls: Inference[] | undefined) {
           (call.reason === undefined ||
             (typeof call.reason === 'string' &&
               Object.hasOwn(inferenceReasons, call.reason) &&
-              call.status === (call.reason === 'http_429' ? 'error' : 'unknown'))) &&
+              call.status === (isLimit(call.reason) ? 'error' : 'unknown'))) &&
           validStats(call.stats) &&
           call.observedAt !== null &&
           timestamp(call.observedAt) &&
@@ -197,7 +211,8 @@ export function availability(view: View) {
   const { row, calls, priority } = view
   if (priority === 3) return 7
   if (priority === 2) return 6
-  if (row.status === 'unavailable') return 5
+  if (row.status === 'unavailable' || (row.detail.startsWith('sybil_') && row.status !== 'listed'))
+    return 5
   const recent = row.diagnostic
   let status = recent?.status
   let limited = recent?.http === 429
@@ -206,7 +221,7 @@ export function availability(view: View) {
     if (c.excluded || !row.harnesses.includes(c.harness) || Date.parse(c.observedAt) < at) continue
     at = Date.parse(c.observedAt)
     status = c.status
-    limited = c.reason === 'http_429'
+    limited = isLimit(c.reason)
   }
   if (status === 'success') return 0
   if (!status) return 1

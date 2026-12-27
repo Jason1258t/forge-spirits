@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,11 +54,15 @@ func (s *interruptedReplyLost) InterruptedOutcome(ctx context.Context, c ts.Clai
 // must inspect the same decision and never send a second write.
 func TestInterruptedSQLiteLostReply(t *testing.T) {
 	for _, guarded := range []bool{false, true} {
-		t.Run(map[bool]string{false: "legacy", true: "before-permit"}[guarded], func(t *testing.T) { checkInterruptedSQLiteLostReply(t, guarded) })
+		t.Run(map[bool]string{false: "legacy", true: "before-permit"}[guarded], func(t *testing.T) { checkInterruptedSQLiteLostReply(t, guarded, false) })
 	}
 }
 
-func checkInterruptedSQLiteLostReply(t *testing.T, guarded bool) {
+func TestLimitInterruptedSQLite(t *testing.T) {
+	checkInterruptedSQLiteLostReply(t, true, true)
+}
+
+func checkInterruptedSQLiteLostReply(t *testing.T, guarded, limited bool) {
 	ctx, dir := t.Context(), newProjectDir(t)
 	p, _ := makeProject(t, dir, "alpha")
 	must(t, os.WriteFile(filepath.Join(dir, "alpha", "READY"), []byte("v1\n"), 0600))
@@ -129,9 +134,22 @@ func checkInterruptedSQLiteLostReply(t *testing.T, guarded bool) {
 		must(t, err)
 		a.Stage, a.Status = "running", "running"
 		must(t, w.save())
+		deadline := time.Now().UTC().Add(21 * time.Hour)
+		if limited {
+			must(t, a.saveResult(w, runner.Result{Reason: "gateway_limit", Limit: &runner.LimitReceipt{Reason: "wake_limit", RetryAfter: deadline, Calls: 3}}))
+		}
 		w.Close()
 		w = open()
 		a = w.durable.Attempts[0]
+		if limited {
+			if a.Git.Progress.Stop != "wake_limit" || !a.Git.Progress.RetryAfter.Equal(deadline) || a.Git.Progress.Calls != 3 || !a.lostProcess() || a.Claim != c || a.Git.Fence != g.Fence {
+				t.Fatal("lost 429 checkpoint", a)
+			}
+			lines, e := a.Git.Progress.merge(nil)
+			if e != nil || len(lines) != 1 || !strings.Contains(lines[0].Text, deadline.Format(time.RFC3339Nano)) {
+				t.Fatal(lines, e)
+			}
+		}
 		if a.Stage != "interrupted" || a.Status != "unknown" || w.Status().Reserved != 1 || len(w.supervisor.jobs) != 0 {
 			t.Fatal("lost reservation or replayed launch after restart")
 		}

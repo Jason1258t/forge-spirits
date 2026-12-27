@@ -180,7 +180,8 @@ check(model("ModelMatrixItem"), {**item, "inference": [{**observation, "stats": 
 for bad in [{"median": -1}, {"samples": 0}, {"p95": -1}, {"lastAt": None}, {"prompt": "private"}]:
     check(model("SpeedStats"), {**speed, "tokensPerSecond": {**distribution, **bad}}, False)
 check(model("InferenceObservation"), observation)
-check(model("InferenceObservation"), {**observation, "reason": "http_429", "status": "error"})
+for reason in ("http_429", "wake_limit", "free_capacity_full"):
+    check(model("InferenceObservation"), {**observation, "reason": reason, "status": "error"})
 check(model("InferenceObservation"), {**observation, "reason": "deadline_exceeded", "status": "unknown"})
 check(model("InferenceObservation"), {**observation, "reason": "provider details"}, False)
 for field in observation:

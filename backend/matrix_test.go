@@ -182,7 +182,9 @@ func checkFallbackTermination(t *testing.T, reason string) {
 		body, _ := io.ReadAll(r.Body)
 		n := calls.Add(1)
 		if n == 1 && bytes.Contains(body, []byte(`"model":"sybil"`)) {
+			w.Header().Set("Retry-After", "75600")
 			w.WriteHeader(429)
+			io.WriteString(w, `{"error":{"code":"wake_limit","message":"private-response"}}`)
 			return
 		}
 		if !bytes.Contains(body, []byte(`"model":"nvidia"`)) || n > 4 {
@@ -251,10 +253,19 @@ func checkFallbackTermination(t *testing.T, reason string) {
 	if len(rows) != 2 || bytes.Contains(encode(rows), []byte("private")) || calls.Load() != 4 {
 		t.Fatal("invalid or active matrix read")
 	}
-	for i, want := range []string{reason, "http_429"} {
+	for i, want := range []string{reason, "wake_limit"} {
 		items := rows[i].(object)["inference"].([]any)
 		if len(items) != 1 || items[0].(object)["reason"] != want {
 			t.Fatal("missing or stale reason", items)
+		}
+		if i == 1 {
+			at, err := time.Parse(time.RFC3339Nano, field(items[0].(object), "observedAt"))
+			must(t, err)
+			until, err := time.Parse(time.RFC3339Nano, field(items[0].(object), "retryAfter"))
+			must(t, err)
+			if until.Sub(at) != 21*time.Hour {
+				t.Fatal("truncated provider wait", items)
+			}
 		}
 		speed := items[0].(object)["stats"].(object)["speed"].(object)
 		if i == 0 {

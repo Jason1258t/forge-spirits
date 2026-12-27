@@ -16,6 +16,7 @@ import {
   metricKeys,
   type Metric,
   tierLabel,
+  catalogLabel,
   catalogStates,
   inferenceReasons,
   inferenceStates,
@@ -498,7 +499,7 @@ function ModelRow({ item, row, disabled }: { item: Connection; row?: ModelEntry;
         <ModelSwitch item={item} disabled={disabled} />
       </div>
       <div title={state?.detail}>
-        {catalog ? <strong data-color={catalog[1]}>{catalog[0]}</strong> : '—'}
+        {catalog && state ? <strong data-color={catalog[1]}>{catalogLabel(state)}</strong> : '—'}
         {state?.observedAt && <small>{when(state.observedAt)}</small>}
       </div>
       <TestResult value={state?.diagnostic} />

@@ -17,6 +17,7 @@ import (
 // Catalog metadata is untrusted. Only bounded identifiers and token counts
 // may enter the library. Unknown limits stay absent.
 type ModelInfo struct {
+	serving string // observation only, never persisted in connection data
 	Owner   string `json:"owner,omitempty"`
 	Context int64  `json:"contextTokens,omitempty"`
 	Output  int64  `json:"outputTokens,omitempty"`
@@ -48,7 +49,7 @@ func (m catalogModel) info(key string) ModelInfo {
 	if !modelRE.MatchString(owner) || sensitiveModel.MatchString(owner) || strings.Contains(owner, key) {
 		owner = ""
 	}
-	return ModelInfo{owner, number(m.Context, m.Window, m.MaxLen), number(m.Output, m.Top.Output), number(m.Created)}
+	return ModelInfo{Owner: owner, Context: number(m.Context, m.Window, m.MaxLen), Output: number(m.Output, m.Top.Output), Created: number(m.Created)}
 }
 
 type Gateway struct {
@@ -470,8 +471,8 @@ func hasModel(models map[string]ModelInfo, id string) bool { _, ok := models[id]
 func health(ctx context.Context, tx *sql.Tx, c Connection, g Gateway) error {
 	p := Probe{Detail: g.Detail}
 	if g.Detail == "listed" {
-		p.OK = true
-		p.Detail = "model_listed"
+		p.Detail = c.Info.detail()
+		p.OK = listedDetail(p.Detail)
 	}
 	raw, _ := json.Marshal(p)
 	_, err := tx.ExecContext(ctx, saveHealth, g.Checked.Unix(), raw, c.ID, c.Revision)

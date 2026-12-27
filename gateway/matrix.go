@@ -104,16 +104,16 @@ func catalogStatus(now time.Time, observed int64, data []byte) (string, string, 
 // Accept only recognized catalog results, including when returning a receipt.
 func decodeCatalog(data []byte) (Probe, string, bool) {
 	var p Probe
-	if json.Unmarshal(data, &p) != nil || p.LatencyMS < 0 || p.OK != (p.Detail == "model_listed") {
+	if json.Unmarshal(data, &p) != nil || p.LatencyMS < 0 || p.OK != listedDetail(p.Detail) {
 		return Probe{}, "", false
 	}
 	status := "unknown"
 	switch p.Detail {
-	case "model_listed":
+	case "model_listed", "sybil_live":
 		status = "listed"
-	case "model_not_listed", "denied", "egress_denied", "rate_limited", "unreachable":
+	case "sybil_sleeping", "sybil_coming_soon", "model_not_listed", "denied", "egress_denied", "rate_limited", "unreachable":
 		status = "unavailable"
-	case "catalog_unsupported", "catalog_error", "invalid_catalog", "missing_key_or_binding", "invalid_url":
+	case "sybil_unknown", "catalog_unsupported", "catalog_error", "invalid_catalog", "missing_key_or_binding", "invalid_url":
 		// Inconclusive catalog or local probe setup. The execution process
 		// independently checks its own credential binding before dispatch.
 	default:

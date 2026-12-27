@@ -15,6 +15,7 @@ import {
   type ModelOrder,
   tierNames,
   tierLabel,
+  catalogLabel,
   catalogStates,
   inferenceReasons,
   inferenceStates,
@@ -97,10 +98,10 @@ function Calls({ view, metric }: { view: ReturnType<typeof routeView>; metric?: 
 }
 
 function Catalog({ row }: { row: ModelEntry }) {
-  const [label, color] = catalogStates[row.status]
+  const [, color] = catalogStates[row.status]
   return (
     <>
-      <strong data-color={color}>{label}</strong>
+      <strong data-color={color}>{catalogLabel(row)}</strong>
       {row.observedAt ? <LocalTime value={row.observedAt} /> : <small>Нет времени проверки</small>}
       {row.detail && <p>{row.detail}</p>}
     </>
@@ -454,7 +455,7 @@ export function ModelMatrix() {
                                 {group || item?.gatewayId ? (
                                   <>
                                     <strong title={row.detail} data-color={catalogStates[row.status][1]}>
-                                      {catalogStates[row.status][0]}
+                                      {catalogLabel(row)}
                                     </strong>
                                     {row.observedAt && <LocalTime value={row.observedAt} />}
                                     <small>Тест генерации</small>

@@ -8,12 +8,13 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
 const (
 	inferenceDelay    = time.Minute
-	maxInferenceDelay = 5 * time.Minute
+	maxInferenceDelay = 7 * 24 * time.Hour
 )
 
 // Inference is the last observed wire outcome for one harness. It says
@@ -55,7 +56,7 @@ func (o *Observation) complete(c Connection, retryHeader string) {
 	o.target = c.fingerprint()
 	o.observed = time.Now().UTC()
 	o.delay = 0
-	if o.HTTPStatus == http.StatusTooManyRequests && o.Outcome == "error" {
+	if o.HTTPStatus == http.StatusTooManyRequests && o.Outcome == "error" && !limitReason(o.reason) {
 		o.reason = "http_429"
 	}
 	if o.Outcome == "success" {
@@ -127,7 +128,7 @@ WHERE revision<>excluded.revision OR target<>excluded.target OR observed<exclude
 // Bound both writes and reads. An older client can update fs_inference
 // without writing a reason, so the timestamp must match as well.
 func inferenceReason(status, reason string) string {
-	if status == "error" && reason == "http_429" ||
+	if status == "error" && limitReason(reason) ||
 		status == "unknown" && (reason == "deadline_exceeded" || reason == "canceled") {
 		return reason
 	}
@@ -152,4 +153,59 @@ func inferenceStatus(now time.Time, c Connection, harness, status string, observ
 		item.RetryAfter = &until
 	}
 	return item, true
+}
+
+// Limit contains only local fields. An absent serving confirmation has
+// no provider deadline. Neither case authorizes a replay.
+type Limit struct {
+	Reason     string
+	RetryAfter time.Time
+	Calls      int64
+}
+
+func (l *Limit) Error() string {
+	if l.Reason == "sybil_not_live" {
+		return "Sybil: no fresh serving=live confirmation. Check the catalog and egress policy."
+	}
+	return "gateway " + l.Reason + " retryAfter=" + l.RetryAfter.UTC().Format(time.RFC3339Nano) + ". Please verify tool effects before retrying."
+}
+
+func limitReason(s string) bool {
+	return s == "http_429" || s == "wake_limit" || s == "free_capacity_full"
+}
+
+const inferenceQuery = `SELECT i.status,i.observed,i.delay,i.target,coalesce(r.reason,'')
+ FROM fs_inference i LEFT JOIN fs_inference_reason r ON r.id=i.id AND r.harness=i.harness AND r.observed=i.observed
+ WHERE i.id=? AND i.revision=? AND i.harness=?`
+
+func (o Observation) Limit() *Limit {
+	if o.Outcome != "error" || o.HTTPStatus != 429 || !limitReason(o.reason) {
+		return nil
+	}
+	return &Limit{Reason: o.reason, RetryAfter: o.observed.Add(o.delay)}
+}
+
+// Inspect only a complete rejection. Never retain arbitrary provider fields.
+func rejectionReason(body []byte) string {
+	var v struct {
+		Message, Code, Type string
+		Error               json.RawMessage
+	}
+	var e struct{ Message, Code, Type string }
+	msg := string(body)
+	if json.Unmarshal(body, &v) == nil {
+		var plain string
+		if json.Unmarshal(v.Error, &e) != nil {
+			_ = json.Unmarshal(v.Error, &plain)
+		}
+		msg = strings.Join([]string{v.Message, v.Code, v.Type, e.Message, e.Code, e.Type, plain}, " ")
+	}
+	msg = strings.NewReplacer("_", " ", "-", " ").Replace(strings.ToLower(msg))
+	switch {
+	case strings.Contains(msg, "free capacity is full"), strings.Contains(msg, "free capacity full"):
+		return "free_capacity_full"
+	case (strings.Contains(msg, "wake") || strings.Contains(msg, "waking")) && (strings.Contains(msg, "limit") || strings.Contains(msg, "quota") || strings.Contains(msg, "exhaust")):
+		return "wake_limit"
+	}
+	return "http_429"
 }

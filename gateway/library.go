@@ -314,6 +314,7 @@ func (l *Library) Select(ctx context.Context, harness string, ids []string) (Con
 	if err != nil {
 		return Connection{}, err
 	}
+	var wait Limit
 	var selected Connection
 	var scope string
 	for i, id := range ids {
@@ -329,7 +330,7 @@ func (l *Library) Select(ctx context.Context, harness string, ids []string) (Con
 		if selected.ID != "" {
 			continue
 		}
-		ok, e := eligible(ctx, l.db, c, harness, policy)
+		ok, e := wait.eligible(ctx, l.db, c, harness, policy)
 		if e != nil {
 			return Connection{}, e
 		}
@@ -341,6 +342,9 @@ func (l *Library) Select(ctx context.Context, harness string, ids []string) (Con
 	if selected.ID != "" {
 		return selected, nil
 	}
+	if wait.Reason != "" {
+		return Connection{}, &wait
+	}
 	return Connection{}, errors.New("no enabled compatible route with bound credential and available endpoint")
 }
 
@@ -348,7 +352,7 @@ type querier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func eligible(ctx context.Context, db querier, c Connection, harness string, policy *Egress) (bool, error) {
+func (wait *Limit) eligible(ctx context.Context, db querier, c Connection, harness string, policy *Egress) (bool, error) {
 	if !c.Enabled || !slices.Contains(c.Harnesses, harness) {
 		return false, nil
 	}
@@ -364,19 +368,30 @@ func eligible(ctx context.Context, db querier, c Connection, harness string, pol
 	if err != nil && err != sql.ErrNoRows {
 		return false, err
 	}
-	status, _, _ := catalogStatus(time.Now(), observed, data)
-	if status == "unavailable" {
-		return false, nil
+	status, detail, _ := catalogStatus(time.Now(), observed, data)
+	catalogOK := status != "unavailable"
+	if c.BaseURL == sybilBase && (status != "listed" || detail != "sybil_live") {
+		catalogOK = false
+		if wait.Reason == "" && (strings.HasPrefix(detail, "sybil_") || detail == "model_listed" || detail == "not_checked") {
+			wait.Reason = "sybil_not_live"
+		}
 	}
 	var delay int64
 	var target []byte
-	err = db.QueryRowContext(ctx, "SELECT status,observed,delay,target FROM fs_inference WHERE id=? AND revision=? AND harness=?", c.ID, c.Revision, harness).Scan(&status, &observed, &delay, &target)
+	var reason string
+	err = db.QueryRowContext(ctx, inferenceQuery, c.ID, c.Revision, harness).Scan(&status, &observed, &delay, &target, &reason)
 	if err == sql.ErrNoRows {
-		return true, nil
+		return catalogOK, nil
 	}
 	if err != nil {
 		return false, err
 	}
 	item, ok := inferenceStatus(time.Now(), c, harness, status, observed, delay, target)
-	return !ok || item.RetryAfter == nil, nil
+	if ok && item.RetryAfter != nil {
+		if status == "error" && limitReason(reason) && (wait.RetryAfter.IsZero() || item.RetryAfter.Before(wait.RetryAfter)) {
+			*wait = Limit{Reason: reason, RetryAfter: *item.RetryAfter}
+		}
+		return false, nil
+	}
+	return catalogOK, nil
 }

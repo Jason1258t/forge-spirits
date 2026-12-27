@@ -186,6 +186,14 @@ func (l *Library) ListedPlan(ctx context.Context, approved Route) ([]Connection,
 	// Leave time for the remaining catalogs and the final policy check.
 	end, _ := ctx.Deadline()
 	for i, c := range candidates {
+		if c.BaseURL == sybilBase {
+			// eligible requires fresh authenticated membership and live serving.
+			listed[c.ID] = c.Revision
+			if !r.FallbackOnLimit {
+				break
+			}
+			continue
+		}
 		share := min(9*time.Second, time.Until(end)/time.Duration(len(candidates)-i+1))
 		probeCtx, stop := context.WithTimeout(ctx, share)
 		probe, err := l.Test(probeCtx, c.ID, c.Revision)
@@ -235,38 +243,21 @@ func (l *Library) resolveRoute(ctx context.Context, id string, all bool) (Route,
 		return Route{}, nil, e
 	}
 	defer tx.Rollback()
-	var data, pins []byte
-	e = tx.QueryRowContext(ctx, "SELECT data,pins FROM fs_routes WHERE id=? AND data IS NOT NULL", id).Scan(&data, &pins)
-	if e == sql.ErrNoRows {
-		return Route{}, nil, ErrRouteMissing
-	}
+	r, targets, e := l.routeTargets(ctx, tx, id)
 	if e != nil {
 		return Route{}, nil, e
-	}
-	var r Route
-	if json.Unmarshal(data, &r) != nil || !r.valid() || r.ID != id {
-		return Route{}, nil, ErrRoute
-	}
-	targets, current, e := r.targets(ctx, tx, l)
-	if e == ErrMissing || e == ErrRoute {
-		return Route{}, nil, ErrChanged
-	}
-	if e != nil {
-		return Route{}, nil, e
-	}
-	if !bytes.Equal(pins, current) {
-		return Route{}, nil, ErrChanged
 	}
 	policy, e := LoadEgress()
 	if e != nil {
 		return Route{}, nil, e
 	}
+	var wait Limit
 	var plan []Connection
 	for _, c := range targets {
 		if !matchesTier(c.Tier, r.MinTier) || r.Delegate && !matchesTier(c.Tier, "A") {
 			continue
 		}
-		ok, e := eligible(ctx, tx, c, r.Harness, policy)
+		ok, e := wait.eligible(ctx, tx, c, r.Harness, policy)
 		if e != nil {
 			return Route{}, nil, e
 		}
@@ -287,7 +278,36 @@ func (l *Library) resolveRoute(ctx context.Context, id string, all bool) (Route,
 		}
 	}
 	if len(plan) == 0 {
+		if wait.Reason != "" {
+			return Route{}, nil, &wait
+		}
 		return Route{}, nil, errors.New("route has no available connection with a bound credential")
 	}
 	return r, plan, nil
+}
+
+func (l *Library) routeTargets(ctx context.Context, tx *sql.Tx, id string) (Route, []Connection, error) {
+	var data, pins []byte
+	e := tx.QueryRowContext(ctx, "SELECT data,pins FROM fs_routes WHERE id=? AND data IS NOT NULL", id).Scan(&data, &pins)
+	if e == sql.ErrNoRows {
+		return Route{}, nil, ErrRouteMissing
+	}
+	if e != nil {
+		return Route{}, nil, e
+	}
+	var r Route
+	if json.Unmarshal(data, &r) != nil || !r.valid() || r.ID != id {
+		return Route{}, nil, ErrRoute
+	}
+	targets, current, e := r.targets(ctx, tx, l)
+	if e == ErrMissing || e == ErrRoute {
+		return Route{}, nil, ErrChanged
+	}
+	if e != nil {
+		return Route{}, nil, e
+	}
+	if !bytes.Equal(pins, current) {
+		return Route{}, nil, ErrChanged
+	}
+	return r, targets, nil
 }

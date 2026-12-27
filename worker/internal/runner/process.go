@@ -65,7 +65,7 @@ func (p *Profile) Validate(base string) error {
 		}
 	}
 	for _, key := range p.EnvAllow {
-		if !regexp.MustCompile("^[A-Za-z_][A-Za-z_0-9]*$").MatchString(key) || regexp.MustCompile("^(PATH$|HOME$|LANG$|TMPDIR$|GIT_|LD_|DYLD_)").MatchString(key) || os.Getenv(key) == "" {
+		if !regexp.MustCompile("^[A-Za-z_][A-Za-z_0-9]*$").MatchString(key) || regexp.MustCompile("^(FS_LIMIT_RECEIPT$|PATH$|HOME$|LANG$|TMPDIR$|GIT_|LD_|DYLD_)").MatchString(key) || os.Getenv(key) == "" {
 			return errors.New("contractor envAllow contains an unavailable or reserved variable")
 		}
 	}
@@ -178,6 +178,9 @@ func (p Profile) invoke(ctx context.Context, dir, home string, argv []string, st
 	}
 	var extra []string
 	if stdin != nil {
+		if p.Isolation == "trusted" {
+			extra = append(extra, "FS_LIMIT_RECEIPT=1")
+		}
 		for _, k := range p.EnvAllow {
 			extra = append(extra, k+"="+os.Getenv(k))
 		}

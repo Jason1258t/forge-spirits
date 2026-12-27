@@ -115,8 +115,8 @@ func (listed stepCatalogs) includes(c Connection) bool {
 	if listed == nil {
 		return true
 	}
-	_, ok := listed[c.GatewayID][c.Model]
-	return ok
+	m, ok := listed[c.GatewayID][c.Model]
+	return ok && listedDetail(m.detail())
 }
 
 // Read at most one catalog per enabled gateway outside the transaction.
@@ -192,8 +192,9 @@ func (l *Library) LaunchSteps(ctx context.Context, r Route, plan []Connection, r
 	if err != nil {
 		return nil, err
 	}
+	var wait Limit
 	for _, advisor := range plan {
-		ok, err := eligible(ctx, tx, advisor, r.Harness, policy)
+		ok, err := wait.eligible(ctx, tx, advisor, r.Harness, policy)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +217,7 @@ func (l *Library) LaunchSteps(ctx context.Context, r Route, plan []Connection, r
 		if !slices.Contains(tiers, c.Tier) || !c.Enabled || !listed.includes(c) {
 			continue
 		}
-		ok, e := eligible(ctx, tx, c, r.Harness, policy)
+		ok, e := wait.eligible(ctx, tx, c, r.Harness, policy)
 		if e != nil {
 			return nil, e
 		}
@@ -273,17 +274,28 @@ func confirmed(ctx context.Context, tx *sql.Tx, c Connection, harness string) (b
 	if err == nil && json.Unmarshal(data, &d) != nil {
 		return false, false, nil
 	}
-	var status string
+	var status, reason string
 	var at, delay int64
 	var target []byte
-	err = tx.QueryRowContext(ctx, "SELECT status,observed,delay,target FROM fs_inference WHERE id=? AND revision=? AND harness=?", c.ID, c.Revision, harness).Scan(&status, &at, &delay, &target)
+	err = tx.QueryRowContext(ctx, inferenceQuery, c.ID, c.Revision, harness).Scan(&status, &at, &delay, &target, &reason)
 	if err != nil && err != sql.ErrNoRows {
 		return false, false, err
 	}
 	if err == nil {
 		item, ok := inferenceStatus(time.Now(), c, harness, status, at, delay, target)
 		if ok && !item.ObservedAt.Before(d.ObservedAt) {
-			return item.Status == "success", true, nil
+			if item.Status != "error" || !limitReason(reason) || item.RetryAfter != nil {
+				return item.Status == "success", true, nil
+			}
+			// A temporary refusal cannot establish protocol compatibility.
+			// Recover a prior success only for this exact revision and CLI.
+			var success int64
+			if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(observed),0) FROM fs_pool_calls WHERE id=? AND revision=? AND harness=? AND status='success' AND observed<?`, c.ID, c.Revision, harness, at).Scan(&success); err != nil {
+				return false, false, err
+			}
+			if success > 0 && time.Unix(0, success).After(d.ObservedAt) {
+				return true, true, nil
+			}
 		}
 	}
 	return d.Status == "success" && d.HTTP == 200 && !d.ObservedAt.IsZero(), false, nil

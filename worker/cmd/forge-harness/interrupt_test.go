@@ -32,6 +32,9 @@ func TestLocalCLIInterruptAfterTool(t *testing.T) {
 	t.Run("unfinished", func(t *testing.T) {
 		interruptAfterTool(t, bin, "data: [DONE]\n", "unknown")
 	})
+	t.Run("capacity-after-write", func(t *testing.T) {
+		interruptAfterTool(t, bin, "free_capacity_full", "error")
+	})
 	t.Run("provider-error", func(t *testing.T) {
 		interruptAfterTool(t, bin, "data: {\"error\":{\"message\":\"halt\"}}\n\n", "error")
 	})
@@ -93,6 +96,13 @@ func interruptAfterTool(t *testing.T, bin, ending, outcome string) {
 			t.Error(err)
 			return
 		}
+		if ending == "free_capacity_full" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "75600")
+			w.WriteHeader(429)
+			fmt.Fprint(w, `{"error":{"message":"Free capacity is full. fixture-private"}}`)
+			return
+		}
 		send(`{"role":"assistant","content":"partial"}`, "null")
 		fmt.Fprint(w, ending)
 	}))
@@ -124,8 +134,15 @@ func interruptAfterTool(t *testing.T, bin, ending, outcome string) {
 	if strings.Contains(out.String()+diag.String(), key) {
 		t.Fatal("credential in output")
 	}
+	httpCode := "200"
+	if ending == "free_capacity_full" {
+		httpCode = "429"
+		if !strings.Contains(diag.String(), ending) || strings.Contains(out.String()+diag.String(), "fixture-private") {
+			t.Fatal("missing or unsafe rejection detail")
+		}
+	}
 	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || ctx.Err() != nil || calls.Load() != 3 ||
-		!strings.Contains(diag.String(), "outcome="+outcome+" http=200 calls=3/4") ||
+		!strings.Contains(diag.String(), "outcome="+outcome+" http="+httpCode+" calls=3/4") ||
 		!strings.Contains(diag.String(), "verify tool effects") {
 		t.Fatalf("exit=%v calls=%d diag=%q", err, calls.Load(), diag.String()[:min(600, diag.Len())])
 	}
@@ -142,6 +159,12 @@ func interruptAfterTool(t *testing.T, bin, ending, outcome string) {
 		t.Fatalf("unexpected model matrix after restart: %+v err=%v", matrix, err)
 	}
 
+	if ending == "free_capacity_full" {
+		call := matrix[0].Inference[0]
+		if call.Reason != ending || call.RetryAfter == nil || call.RetryAfter.Sub(call.ObservedAt) != 21*time.Hour {
+			t.Fatal(call)
+		}
+	}
 	var report analytics.Summary
 	data, err := os.ReadFile(summary)
 	if err != nil || json.Unmarshal(data, &report) != nil || len(report.Items) != 2 {

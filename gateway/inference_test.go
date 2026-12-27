@@ -168,10 +168,10 @@ func TestInferenceSwitchAfterRestart(t *testing.T) {
 func TestInferenceDelay(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0).UTC()
 	for header, want := range map[string]time.Duration{
-		"99": 99 * time.Second, "18446744073709551615": 5 * time.Minute,
+		"99": 99 * time.Second, "18446744073709551615": maxInferenceDelay, "75600": 21 * time.Hour,
 		"": time.Minute, "-1": time.Minute, "0": time.Minute, "private": time.Minute,
 		now.Add(2 * time.Minute).Format(http.TimeFormat): 2 * time.Minute,
-		now.Add(time.Hour).Format(http.TimeFormat):       5 * time.Minute,
+		now.Add(21 * time.Hour).Format(http.TimeFormat):  21 * time.Hour,
 		now.Add(-time.Hour).Format(http.TimeFormat):      time.Minute,
 	} {
 		if got := retryDelay(now, header); got != want {

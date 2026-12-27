@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest'
-import { availability, compareModels, modelEntries, routeView, type ModelEntry } from '../src/matrix'
+import {
+  catalogLabel,
+  availability,
+  compareModels,
+  modelEntries,
+  routeView,
+  type ModelEntry,
+} from '../src/matrix'
 
 const row: ModelEntry = {
   connectionId: 'local',
@@ -181,5 +188,19 @@ test('speed orders medians by unit, keeps unknowns last and never pools CLI samp
     expect(() =>
       modelEntries({ items: [{ ...row, inference: [{ ...success, stats: bad }] }] }),
     ).toThrow()
+  }
+})
+
+test('Sybil serving and provider refusals are separate observations', () => {
+  expect(catalogLabel({ ...row, detail: 'sybil_live' })).toContain('live')
+  expect(catalogLabel({ ...row, status: 'unavailable', detail: 'sybil_sleeping' })).toBe('Спит')
+  expect(catalogLabel({ ...row, status: 'stale', detail: 'sybil_live' })).toBe('Данные устарели')
+  const stale: ModelEntry = { ...row, status: 'stale', detail: 'sybil_live', inference: [success] }
+  expect(availability(routeView(stale, 'opencode', Date.now()))).toBe(5)
+  for (const reason of ['wake_limit', 'free_capacity_full'] as const) {
+    const call = { ...success, status: 'error' as const, reason, retryAfter: '2026-03-02T01:05:06Z' }
+    const [item] = modelEntries({ items: [{ ...row, inference: [call] }] })
+    expect(availability(routeView(item, 'opencode', Date.parse(success.observedAt)))).toBe(6)
+    expect(availability(routeView(item, 'opencode', Date.parse(call.retryAfter)))).toBe(3)
   }
 })

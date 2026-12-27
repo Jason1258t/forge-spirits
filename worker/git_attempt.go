@@ -156,6 +156,12 @@ func (a *attempt) saveResult(w *Worker, result runner.Result) error {
 			return a.interrupt(w)
 		}
 	}
+	if !a.Cancel && result.Reason == "gateway_limit" && result.Limit != nil {
+		// Retain the claim, fence, session, budget and worktree for inspection.
+		// A provider deadline never grants permission to rerun tools.
+		a.Git.Progress.setLimit(result.Limit)
+		return a.interrupt(w)
+	}
 	a.Git.Result = result
 	a.Ended = time.Now().UTC()
 	if result.Reason == "lease_lost" || result.Reason == "base_changed" {

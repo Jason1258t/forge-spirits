@@ -671,7 +671,7 @@ export interface components {
              * @description Observed rejection or relay context termination for this call only. No task attribution or retry authorization.
              * @enum {string}
              */
-            reason?: "http_429" | "deadline_exceeded" | "canceled";
+            reason?: "http_429" | "wake_limit" | "free_capacity_full" | "deadline_exceeded" | "canceled";
             /** Format: date-time */
             observedAt: string;
             /**
