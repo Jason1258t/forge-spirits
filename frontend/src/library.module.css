@@ -400,7 +400,8 @@
     font-size: 12px;
     gap: 5px;
     padding: 6px;
-    flex: 1;
+    flex: 1 1 135px;
+    white-space: normal;
     justify-content: center;
   }
   .card {
@@ -677,13 +678,25 @@
     width: 100%;
   }
 }
-@media (max-width: 500px) {
-  .filters.matrixFilters > label:nth-child(2) {
-    flex-basis: 100%;
+@media (max-width: 900px) {
+  .filters.matrixFilters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr));
+    align-items: stretch;
   }
-  .matrixFilters > label {
+  .matrixFilters > label:first-child,
+  .matrixFilters > button {
+    grid-column: 1 / -1;
+    max-width: none;
+    margin-right: 0;
+    justify-content: center;
+  }
+  .filters.matrixFilters > label {
     white-space: normal;
+    min-width: 0;
   }
+}
+@media (max-width: 500px) {
   .sections {
     width: 100%;
   }

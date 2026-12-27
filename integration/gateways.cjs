@@ -159,6 +159,18 @@ async function run() {
     await scope.selectOption({ label: 'NVIDIA' })
     await expect(page.getByRole('table').getByText(/^vendor\/model-/)).toHaveCount(30)
     await expect(page.getByRole('table')).not.toContainText('Sybil')
+    for (const width of [320, 375, 720]) {
+      await page.setViewportSize({ width, height: 812 })
+      for (const field of [
+        'Шлюз исполнителя',
+        'Фильтр по тиру',
+        'Сортировка моделей',
+        'Состояние каталога',
+      ]) {
+        const box = await page.getByLabel(field).boundingBox()
+        assert.ok(box.width >= 135 && box.height < 72)
+      }
+    }
     const picker = page.getByLabel('Тир · vendor/model-00', { exact: true })
     await picker.selectOption('S')
     await expect(picker).toHaveValue('S')

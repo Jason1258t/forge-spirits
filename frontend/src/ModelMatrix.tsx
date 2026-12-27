@@ -117,7 +117,7 @@ export function ModelMatrix() {
   const [collapsed, collapse] = useState<string[]>([])
   const pools = providerNames([...byId.values()])
   const [gateway, selectGateway] = useState('')
-  const visible = rows
+  const matched = rows
     .filter(
       (row) =>
         (!tier || (row.tier ?? 'none') === tier) &&
@@ -133,7 +133,12 @@ export function ModelMatrix() {
     )
     .map((row) => routeView(row, cli, now))
     .filter((view) => !outcome || (outcome === 'success' ? view.successful : view.excluded))
-    .filter((view) => !onlyReady || availability(view) === 0)
+  const counts = new Map<string, number>()
+  for (const view of matched) {
+    const id = byId.get(view.row.connectionId)?.gatewayId
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  const visible = matched.filter((view) => !onlyReady || availability(view) === 0)
   const groups = new Map<string, typeof visible>()
   for (const view of visible) {
     const key = byId.get(view.row.connectionId)?.gatewayId ?? ''
@@ -323,8 +328,8 @@ export function ModelMatrix() {
                             }}
                           >
                             {hidden ? '▸' : '▾'} {first?.name} · с ответом{' '}
-                            {entries.filter((x) => availability(x) === 0).length} из {entries.length} ·{' '}
-                            {first?.baseUrl}
+                            {entries.filter((x) => availability(x) === 0).length} из {counts.get(group)}{' '}
+                            · {first?.baseUrl}
                           </button>
                         </th>
                       </tr>
