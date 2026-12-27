@@ -62,4 +62,4 @@ python3 -ISB -m unittest discover -s integration/ocw-transition
 
 Два сценария Chromium с настоящим Go API и локальный FS_TEST_PROGRESS=1 прошли с PostgreSQL и JetStream. При параллельной работе один раз возникло прерывание до доставки в TestClosedReviewFailsWithoutPublication. Причина исходного события не доказана. В `ae359bf` добавлены диагностика и проверка потери журнала процесса. Изолированная потеря журнала воспроизводит такой же безопасный отказ без повторной доставки. Три повтора этих проверок на объединённом коде прошли.
 
-[CI для 3dd0c6d](https://github.com/Jason1258t/opencode-worker/actions/runs/51987881293) завершил Linux и браузерные проверки. macOS не получила машину GitHub за время ожидания. Локальный прогон Mac учитывается отдельно.
+[CI для 3dd0c6d](https://github.com/Jason1258t/forge-spirits/actions/runs/51987881293) завершил Linux и браузерные проверки. macOS не получила машину GitHub за время ожидания. Локальный прогон Mac учитывается отдельно.
