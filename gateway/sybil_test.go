@@ -76,6 +76,21 @@ func TestSybilServing(t *testing.T) {
 	if _, _, err = l.ResolveRoute(ctx, "writer"); !errors.As(err, &limit) || limit.Reason != "sybil_not_live" || !limit.RetryAfter.IsZero() {
 		t.Fatal("stale live admission")
 	}
+	// Exercise the real credential check without allowing a network request.
+	// A malformed discovery target must not be mistaken for an egress denial.
+	setRoutes(t, map[string]string{sybilCatalog: "direct"})
+	if err := l.PrepareLaunch(ctx, "writer", nil); err != nil {
+		t.Fatal(err)
+	}
+	var probe []byte
+	if err := l.db.QueryRow("SELECT result FROM fs_health WHERE id=?", ids[0]).Scan(&probe); err != nil {
+		t.Fatal(err)
+	}
+	var p Probe
+	if err := json.Unmarshal(probe, &p); err != nil || p.Detail != "egress_denied" {
+		t.Fatalf("expected valid catalog credentials before egress check, got %s", probe)
+	}
+	setRoutes(t, map[string]string{sybilBase: "direct"})
 	// A new snapshot can admit a previously sleeping candidate before
 	// ranking. A public entry cannot admit an unlisted private model.
 	reads := 0

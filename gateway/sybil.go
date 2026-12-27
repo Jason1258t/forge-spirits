@@ -117,7 +117,9 @@ func (l *Library) prepareLaunch(ctx context.Context, route string, ids []string,
 	}
 	catalogs := map[Gateway]snapshot{}
 	source := func(c Connection) Gateway {
-		return Gateway{ID: c.GatewayID, BaseURL: c.BaseURL, Format: c.Format, KeyRef: c.KeyRef}
+		// discover validates a synthetic catalog connection before reading the
+		// key. Keep its required name stable across models sharing a binding.
+		return Gateway{ID: c.GatewayID, Name: "Sybil", BaseURL: c.BaseURL, Format: c.Format, KeyRef: c.KeyRef}
 	}
 	for _, c := range targets {
 		if c.BaseURL != sybilBase || !c.Enabled {
