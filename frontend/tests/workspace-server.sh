@@ -50,12 +50,12 @@ backend:
 YAML
 go build -mod=readonly -o "$dir/panel" ./cmd/forge-backend-shared
 (cd ../worker && go build -mod=readonly -o "$dir/worker" ./cmd/forge-spirits)
-"$dir/panel" -local-user -tasks "$driver" -init-project site \
-  -data-dir "$dir/data" -listen 127.0.0.1:18171 -origin http://127.0.0.1:5187 \
+"$dir/panel" -local-user -static-dir ../frontend/dist -tasks "$driver" -init-project site \
+  -data-dir "$dir/data" -listen 127.0.0.1:5187 -origin http://127.0.0.1:5187 \
   -worker home -grpc 127.0.0.1:18172 -events 127.0.0.1:18173 -ca "$dir/ca.pem" \
   -cert "$dir/server.pem" -key "$dir/server.key" -client-cert "$dir/worker.pem" &
 panel=$!
-until curl -fsS --noproxy '*' http://127.0.0.1:18171/api/v1/projects >/dev/null 2>&1; do
+until curl -fsS --noproxy '*' http://127.0.0.1:5187/api/v1/projects >/dev/null 2>&1; do
   kill -0 "$panel" || exit 1
   sleep 0.1
 done

@@ -50,6 +50,19 @@ test('TaskService · полная карточка с материалами, ж
   await form.getByRole('button', { name: 'Закрыть', exact: true }).click()
   await button('Исполнители').click()
   await expect(button('Развернуть вложения')).toBeEnabled({ timeout: 15000 })
+  // The packaged panel permits same-origin assets. An inlined SVG works in
+  // Vite development mode but disappears under the Backend's production CSP.
+  const sky = await page.getByRole('main').evaluate(async (main) => {
+    const background = Array.from(main.querySelectorAll('div'))
+      .map((el) => getComputedStyle(el).backgroundImage)
+      .find((value) => value.includes('/assets/sky-'))
+    if (!background) return false
+    const image = new Image()
+    image.src = background.slice(5, -2)
+    await image.decode()
+    return image.naturalWidth > 0
+  })
+  expect(sky).toBe(true)
   await screen(true)
   await page.getByRole('region', { name: 'Модули Worker' }).evaluate((el) => el.scrollIntoView())
   await capture('modules-mobile')

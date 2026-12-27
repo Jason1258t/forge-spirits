@@ -732,7 +732,7 @@ pre {
 .sky {
   border-radius: 9px;
   overflow: hidden;
-  background: center center / cover url(./sky.svg);
+  background: center center / cover url(./sky.svg?no-inline);
   display: grid;
   place-items: center;
   aspect-ratio: 2.55;
