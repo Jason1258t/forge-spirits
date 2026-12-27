@@ -16,10 +16,14 @@ import (
 func TestOperatorTiers(t *testing.T) {
 	t.Setenv("FS_EGRESS_FILE", "")
 	ctx := t.Context()
-	var limited atomic.Bool
+	var limited, denyFirst atomic.Bool
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == "GET" {
+			if denyFirst.Load() && r.Header.Get("Authorization") == "Bearer test-key-one" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			if limited.Load() {
 				io.WriteString(w, `{"data":[{"id":"lead"}]}`)
 				return
@@ -37,7 +41,7 @@ func TestOperatorTiers(t *testing.T) {
 	defer l.Close()
 	var lead, small, other Connection
 	for _, g := range []string{"one", "two"} {
-		t.Setenv(g, "test-key")
+		t.Setenv(g, "test-key-"+g)
 		t.Setenv(g+"_BASE_URL", s.URL+"/v1")
 		in := GatewayInput{BaseURL: s.URL + "/v1", Name: g, Format: Chat, KeyRef: "env:" + g, Enabled: true}
 		if r, e := l.ChangeGateway(ctx, "owner", g, g, 0, &in, false); e != nil || r.Detail != "listed" {
@@ -99,8 +103,8 @@ func TestOperatorTiers(t *testing.T) {
 	if e != nil || len(steps) != 3 || steps["S"].ID != "" || steps["A"].ID != lead.ID || steps["B"].ID != lead.ID || steps["C"].ID != small.ID {
 		t.Fatal(steps, e)
 	}
-	// A cloud route selects just one subscription before launch. The
-	// same model ID on another subscription never enables a step profile.
+	// Enabling delegation expands step selection to the saved pool,
+	// independent of the advisor's gateway and minimum tier.
 	cloud := Route{ID: "cloud", Gateways: []string{"one", "two"}, Connections: []string{}, MinTier: "S", Harness: "opencode", MaxCalls: 6, TimeoutSeconds: 60}
 	if _, err := l.ChangeRoute(ctx, "op", "cloud", cloud, false); err != nil {
 		t.Fatal(err)
@@ -113,8 +117,30 @@ func TestOperatorTiers(t *testing.T) {
 		t.Fatal(slots, err)
 	}
 	cloud.Delegate = true
-	if _, err := l.ChangeRoute(ctx, "op", "cloud-delegate", cloud, false); !errors.Is(err, ErrRoute) {
-		t.Fatal("delegating cloud route accepted", err)
+	cloud, err = l.ChangeRoute(ctx, "op", "cloud-delegate", cloud, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	combined, err := l.LaunchSteps(ctx, cloud, selected, true)
+	if err != nil || combined["S"].ID != other.ID || combined["B"].ID != lead.ID || combined["C"].ID != small.ID {
+		t.Fatal(combined, err)
+	}
+	// Losing one catalog must not borrow a matching ID from the other one.
+	denyFirst.Store(true)
+	reduced, err := l.LaunchSteps(ctx, cloud, selected, true)
+	if err != nil || reduced["C"].GatewayID != "two" || reduced["C"].Model != "small" {
+		t.Fatal(reduced, err)
+	}
+	denyFirst.Store(false)
+	// The public single-subscription relay cannot be used to smuggle in a pool.
+	if relay, err := StartStepRelay(ctx, selected, combined, 3, nil, nil); err == nil {
+		relay.Close()
+		t.Fatal("unapproved mixed steps accepted")
+	}
+	forged := cloud
+	forged.Gateways = []string{"two"}
+	if _, err := l.LaunchSteps(ctx, forged, selected, true); !errors.Is(err, ErrChanged) {
+		t.Fatal("altered scope accepted", err)
 	}
 	stale := lead
 	stale.TierRevision++

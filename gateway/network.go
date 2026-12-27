@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"forge.local/analytics/stream"
 )
 
 type Probe struct {
@@ -153,10 +155,14 @@ func (c Connection) catalogPage(ctx context.Context, key string, cl *http.Client
 
 // Observation intentionally contains no prompts, output, headers or URLs.
 type Observation struct {
+	Origin                                          string // Set by the harness. Only explicit live observations enter speed statistics.
 	RequestModel                                    string // Logical model, including the selected step before advisor failover.
 	HTTPStatus                                      int    // Zero when no upstream response was observed.
 	RequestID, CallID, Outcome, Model, ConnectionID string
 	TTFTMs, OutputTokens                            *int64
+	durationMs                                      *int64
+	timing                                          stream.Timing
+	mixed                                           bool
 	revision                                        int64
 	target                                          [32]byte
 	observed                                        time.Time
@@ -209,6 +215,29 @@ func StartRoutesWithBudgetStop(ctx context.Context, routes []Connection, limit i
 // StartStepRelay pins the advisor and each native OpenCode profile to a single
 // target. All profiles share the deadline, first-request guard and POST budget.
 func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, limit int64, observe func(Observation), stop func()) (*Relay, error) {
+	return startRelay(ctx, routes, steps, nil, limit, observe, stop)
+}
+
+// StartRouteRelay is the only multi-subscription entry point. Construct the
+// step map here so no caller can replace a checked target or add a gateway
+// between resolution and creation of the local endpoint.
+func (l *Library) StartRouteRelay(ctx context.Context, r Route, plan []Connection, requireCatalog bool, limit int64, observe func(Observation), stop func()) (*Relay, StepPlan, error) {
+	if r.ID != "" && limit > r.MaxCalls {
+		return nil, nil, ErrInvalid
+	}
+	steps, err := l.LaunchSteps(ctx, r, plan, requireCatalog)
+	if err != nil {
+		return nil, nil, err
+	}
+	var pool []string
+	if len(steps) > 0 {
+		pool = r.Gateways
+	}
+	relay, err := startRelay(ctx, plan, steps, pool, limit, observe, stop)
+	return relay, steps, err
+}
+
+func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool []string, limit int64, observe func(Observation), stop func()) (*Relay, error) {
 	if len(routes) == 0 || limit < 1 {
 		return nil, ErrInvalid
 	}
@@ -229,7 +258,7 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 		}
 		for tier, step := range steps {
 			name := "forge-tier-" + strings.ToLower(tier)
-			if name == c.Model || !slices.Contains(tiers, tier) || !matchesTier(step.Tier, tier) || !sameSubscription(step, c) || !step.Enabled {
+			if name == c.Model || !slices.Contains(tiers, tier) || !matchesTier(step.Tier, tier) || (!sameSubscription(step, c) && !slices.Contains(pool, step.GatewayID)) || !step.Enabled {
 				return nil, ErrInvalid
 			}
 			i := slices.IndexFunc(routes, func(r Connection) bool { return r.ID == step.ID })
@@ -250,7 +279,8 @@ func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, li
 	keys := make([]string, len(routes))
 	seen := map[string]bool{}
 	for i, route := range routes {
-		if !route.Enabled || route.GatewayID != c.GatewayID || route.Format != c.Format || seen[route.ID] {
+		// Advisors stay pinned. Only step aliases may span the approved pool.
+		if !route.Enabled || route.Format != c.Format || seen[route.ID] || (i < advisorCount && route.GatewayID != c.GatewayID) {
 			return nil, ErrInvalid
 		}
 		seen[route.ID] = true

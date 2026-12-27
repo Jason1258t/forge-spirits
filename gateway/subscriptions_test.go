@@ -85,6 +85,18 @@ func TestSubscriptionMigrationAndStatistics(t *testing.T) {
 			}
 		}
 	}
+	for i, origin := range []string{"demo", "benchmark", "", "live"} {
+		value := int64(i + 1)
+		o := Observation{Origin: origin, CallID: fmt.Sprint(i + 21), ConnectionID: old.ID, Model: old.Model, Outcome: "success", TTFTMs: &value}
+		o.complete(plan[0], "")
+		if err = l.RecordInference(ctx, "opencode", o); err != nil {
+			t.Fatal(err)
+		}
+		o.Origin = "live"
+		if err = l.RecordInference(ctx, "opencode", o); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err = l.ChangeGateway(ctx, "owner", "sync", "first", 1, nil, false); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +107,7 @@ func TestSubscriptionMigrationAndStatistics(t *testing.T) {
 	for _, row := range rows {
 		if row.ConnectionID == old.ID {
 			stats := row.Inference[0].Stats
-			if stats == nil || stats.Calls != 20 || stats.Unknown != 1 || stats.OutputTokens != nil || stats.TTFTP95 == nil || *stats.TTFTP95 != 19 {
+			if stats == nil || stats.Calls != 24 || stats.Speed == nil || stats.Speed.Calls != 1 || stats.Speed.TTFT.Median != 4 || stats.Speed.Tokens != nil || stats.Unknown != 1 || stats.OutputTokens != nil || stats.TTFTP95 == nil || *stats.TTFTP95 != 19 {
 				t.Fatal(stats)
 			}
 		} else if len(row.Inference) > 0 {

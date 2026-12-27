@@ -475,6 +475,79 @@
               "null"
             ],
             "minimum": 0
+          },
+          "speed": {
+            "$ref": "#/components/schemas/SpeedStats"
+          }
+        }
+      },
+      "SpeedStats": {
+        "type": "object",
+        "description": "Live calls in this connection revision and CLI window. Only successful calls contribute measurements. Missing metrics are unknown.",
+        "additionalProperties": false,
+        "required": [
+          "calls",
+          "successes"
+        ],
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "successes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "ttftMs": {
+            "$ref": "#/components/schemas/SpeedDistribution"
+          },
+          "durationMs": {
+            "$ref": "#/components/schemas/SpeedDistribution"
+          },
+          "maxGapMs": {
+            "$ref": "#/components/schemas/SpeedDistribution"
+          },
+          "charsPerSecond": {
+            "$ref": "#/components/schemas/SpeedDistribution"
+          },
+          "tokensPerSecond": {
+            "description": "Estimated from provider output tokens and the first-to-last text interval.",
+            "$ref": "#/components/schemas/SpeedDistribution"
+          }
+        }
+      },
+      "SpeedDistribution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "samples",
+          "median",
+          "p95",
+          "lastAt"
+        ],
+        "properties": {
+          "samples": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "median": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p95": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Nearest rank with at least 20 known values."
+          },
+          "lastAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -904,6 +977,27 @@
           "maxCalls",
           "timeoutSeconds"
         ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "delegate"
+              ],
+              "properties": {
+                "delegate": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "harness": {
+                  "const": "opencode"
+                }
+              }
+            }
+          }
+        ],
         "if": {
           "required": [
             "gateways"
@@ -919,9 +1013,6 @@
             },
             "fallbackOnLimit": {
               "const": false
-            },
-            "delegate": {
-              "const": false
             }
           }
         },
@@ -934,7 +1025,7 @@
         },
         "properties": {
           "gateways": {
-            "description": "Ordered subscriptions for pre-launch selection only.",
+            "description": "Ordered subscriptions for the advisor and the shared step matrix.",
             "minItems": 1,
             "type": "array",
             "maxItems": 16,
@@ -955,7 +1046,7 @@
           },
           "delegate": {
             "type": "boolean",
-            "description": "Allow OpenCode step profiles from the same gateway and the requested tier or higher."
+            "description": "Allow OpenCode Chat steps on the approved route at the requested tier or higher."
           },
           "harness": {
             "type": "string",
@@ -999,6 +1090,27 @@
           "maxCalls",
           "timeoutSeconds"
         ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "delegate"
+              ],
+              "properties": {
+                "delegate": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "harness": {
+                  "const": "opencode"
+                }
+              }
+            }
+          }
+        ],
         "if": {
           "required": [
             "gateways"
@@ -1014,9 +1126,6 @@
             },
             "fallbackOnLimit": {
               "const": false
-            },
-            "delegate": {
-              "const": false
             }
           }
         },
@@ -1029,7 +1138,7 @@
         },
         "properties": {
           "gateways": {
-            "description": "Ordered subscriptions for pre-launch selection only.",
+            "description": "Ordered subscriptions for the advisor and the shared step matrix.",
             "minItems": 1,
             "type": "array",
             "maxItems": 16,
@@ -1050,7 +1159,7 @@
           },
           "delegate": {
             "type": "boolean",
-            "description": "Allow OpenCode step profiles from the same gateway and the requested tier or higher."
+            "description": "Allow OpenCode Chat steps on the approved route at the requested tier or higher."
           },
           "id": {
             "type": "string",

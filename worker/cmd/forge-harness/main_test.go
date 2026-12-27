@@ -147,11 +147,11 @@ fi
 	}
 	// A new process opens the same DB without analytics. The emitted CLI
 	// model must now be second, including when fallback is disabled.
-	if e = invoke(append(args, "-max-calls", "1"), true); e != nil || calls.Load() != 3 {
+	if e = invoke(append(args, "-max-calls", "1", "-origin", "demo"), true); e != nil || calls.Load() != 3 {
 		t.Fatal(e, calls.Load())
 	}
 	adhoc := []string{"forge-harness", "-db", path, "-harness", "claude-code", "-connection", "first,second", "-fallback-on-limit", "-max-calls", "2", "-binary", bin, "-dir", t.TempDir()}
-	if e = invoke(append(adhoc, "-max-calls", "1", "-fallback-on-limit=false"), true); e != nil || calls.Load() != 4 {
+	if e = invoke(append(adhoc, "-max-calls", "1", "-fallback-on-limit=false", "-origin", "benchmark"), true); e != nil || calls.Load() != 4 {
 		t.Fatal(e, calls.Load())
 	}
 	lib, e = gateway.Open(path)
@@ -167,6 +167,11 @@ fi
 	if a.Harness != "claude-code" || a.Status != "error" || a.RetryAfter == nil || a.RetryAfter.Sub(a.ObservedAt) != 90*time.Second ||
 		b.Harness != "claude-code" || b.Status != "success" || b.RetryAfter != nil {
 		t.Fatal(a, b)
+	}
+	// The initial live call survives a failed analytics write. The subsequent
+	// demo and benchmark are not measurements of working traffic.
+	if a.Stats.Speed.Calls != 1 || a.Stats.Speed.Successes != 0 || b.Stats.Speed.Calls != 1 || b.Stats.Speed.Duration.Samples != 1 || b.Stats.Speed.Tokens != nil {
+		t.Fatal(a.Stats, b.Stats)
 	}
 	// A new connection revision clears the observation, preserving explicit
 	// ad-hoc fallback and the old physical call budget.

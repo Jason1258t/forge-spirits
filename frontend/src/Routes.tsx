@@ -110,7 +110,7 @@ function Summary({ item, library }: { item: Route; library: Connection[] }) {
       {item.minTier && (
         <>
           <dt>Ведущий</dt>
-          <dd>{item.minTier} или выше</dd>
+          <dd>{item.delegate && item.minTier !== 'S' ? 'A' : item.minTier} или выше</dd>
         </>
       )}
       {item.delegate && (
@@ -126,7 +126,11 @@ function Summary({ item, library }: { item: Route; library: Connection[] }) {
       {item.gateways ? (
         <>
           <dt>Выбор</dt>
-          <dd>До запуска, по порядку шлюзов</dd>
+          <dd>
+            {item.delegate
+              ? 'Ведущий по приоритету, шаги по общей матрице'
+              : 'До запуска, по порядку шлюзов'}
+          </dd>
         </>
       ) : (
         <>
@@ -323,8 +327,8 @@ function RouteEditor({
                 </select>
               </label>
               <small>
-                До запуска проверяем шлюзы сверху вниз. Берём модель с подтверждённым ответом нужного
-                тира или ближайшего более сильного. На всю сессию выбирается один шлюз.
+                Для ведущего проверяем шлюзы сверху вниз. Каждый шаг получает модель из общей матрицы
+                маршрута. При одинаковом тире учитываем порядок шлюзов.
               </small>
               <Chain
                 fields={fields}
@@ -353,28 +357,6 @@ function RouteEditor({
                     {library.some((c) => !c.gatewayId) && <option value="">Ручные подключения</option>}
                   </select>
                 </label>
-              )}
-              {(fields.delegate ||
-                (gateway &&
-                  harness === 'opencode' &&
-                  library.some((x) => x.gatewayId === gateway && x.format === 'openai-chat'))) && (
-                <>
-                  <label className={c.check}>
-                    <input
-                      type="checkbox"
-                      checked={!!fields.delegate}
-                      onChange={(e) => set({ ...fields, delegate: e.target.checked })}
-                    />
-                    Делегировать шаги по тирам
-                  </label>
-                  {fields.delegate && (
-                    <small>
-                      Цепочка задаёт ведущего (S или A). Для шагов разрешены включённые модели этого
-                      шлюза с подтверждённым ответом. При отсутствии точного тира выбирается ближайший
-                      более сильный. Лимит вызовов общий.
-                    </small>
-                  )}
-                </>
               )}
               {library.length > 12 && (
                 <label>
@@ -439,6 +421,25 @@ function RouteEditor({
               </small>
             </>
           )}
+          {harness === 'opencode' && (fields.gateways || gateway || fields.delegate) && (
+            <>
+              <label className={c.check}>
+                <input
+                  type="checkbox"
+                  checked={!!fields.delegate}
+                  onChange={(e) => set({ ...fields, delegate: e.target.checked })}
+                />
+                Делегировать шаги по тирам
+              </label>
+              <small>
+                {fields.gateways
+                  ? 'При делегировании контекст проекта может передаваться всем выбранным шлюзам OpenAI Chat.'
+                  : 'Для шагов доступны подтверждённые модели выбранного шлюза OpenAI Chat.'}{' '}
+                Ведущий — A или S. Для шага выбирается заданный тир или ближайший более сильный.
+                Инструменты и навыки OpenCode доступны и без делегирования. Лимит вызовов общий.
+              </small>
+            </>
+          )}
           {error && (
             <p role="alert" data-color="red">
               {error}
@@ -487,7 +488,8 @@ function RouteEditor({
         {reread.data && (
           <div className={s.notice}>
             <p>
-              На сервере · v{reread.data.revision} · {reread.data.connections.join(' → ')}
+              На сервере · v{reread.data.revision} ·{' '}
+              {(reread.data.gateways ?? reread.data.connections).join(' → ')}
             </p>
             <Summary library={library} item={reread.data} />
             {unknown

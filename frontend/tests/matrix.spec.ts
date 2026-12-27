@@ -308,3 +308,57 @@ test('matrix · malformed inference hides the previous success until a valid ref
   await expect(table(page)).toContainText('Нет наблюдений')
   await expect(table(page)).not.toContainText('Успешно')
 })
+
+test('matrix · sort successful live streams across providers without model calls', async ({ page }) => {
+  const sample = (median: number) => ({ median, lastAt: time, samples: 20, p95: median * 2 })
+  const make = (connectionId: string, tokens: number, ttft: number) => ({
+    ...entry,
+    connectionId,
+    inference: [
+      {
+        status: 'success',
+        observedAt: time,
+        harness: 'opencode',
+        retryAfter: null,
+        stats: {
+          calls: 22,
+          errors: 1,
+          unknown: 1,
+          outputTokens: null,
+          ttftP95Ms: null,
+          speed: {
+            calls: 22,
+            successes: 20,
+            tokensPerSecond: sample(tokens),
+            ttftMs: sample(ttft),
+            charsPerSecond: sample(124),
+          },
+        },
+      },
+    ],
+  })
+  const items = [make('nvidia', 25, 1500), make('sybil', 5, 150), { ...entry, connectionId: 'unknown' }]
+  let reads = 0
+  await page.route('**/api/v1/model-matrix', (r) => {
+    expect(r.request().method()).toBe('GET')
+    reads++
+    return r.fulfill({ json: { items } })
+  })
+  await open(page)
+  const sort = page.getByLabel('Сортировка моделей')
+  const rows = table(page).locator('tbody tr')
+  await expect(rows).toHaveCount(3)
+  await sort.selectOption('tokensPerSecond')
+  await expect(rows.first()).toContainText('nvidia')
+  await expect(rows.first()).toContainText('25 ток/с · 20/22')
+  await expect(rows.last()).toContainText('unknown')
+  await sort.selectOption('ttftMs')
+  await expect(rows.first()).toContainText('sybil')
+  await expect(rows.first()).toContainText('p95 300 мс')
+  await page.setViewportSize({ width: 320, height: 780 })
+  await rows.first().locator('summary').click()
+  await expect(rows.first().getByText(/124 симв/)).toBeVisible()
+  await expect(rows.first().getByText(/Макс. пауза —/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(reads).toBe(1)
+})

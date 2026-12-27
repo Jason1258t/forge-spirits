@@ -9,6 +9,9 @@ import { HarnessSelect, ModuleError, useCatalogProbe, ModelSort, useExclusionClo
 import {
   availability,
   compareModels,
+  isMetric,
+  latestMetric,
+  type Metric,
   type ModelOrder,
   tierNames,
   tierLabel,
@@ -61,7 +64,9 @@ function LocalTime({ value }: { value: string }) {
   )
 }
 
-function Calls({ calls }: Pick<ReturnType<typeof routeView>, 'calls'>) {
+function Calls({ view, metric }: { view: ReturnType<typeof routeView>; metric?: Metric }) {
+  const { calls } = view
+  const selected = metric && latestMetric(view, metric)
   if (!calls.length) return <span data-color="muted">Нет наблюдений</span>
   return calls.map((call) => {
     const [label, color] = inferenceStates[call.status]
@@ -71,7 +76,11 @@ function Calls({ calls }: Pick<ReturnType<typeof routeView>, 'calls'>) {
           <b>{harnessName(call.harness)}</b> <strong data-color={color}>{label}</strong>
         </div>
         <LocalTime value={call.observedAt} />
-        <WireStats stats={call.stats} />
+        <WireStats
+          stats={call.stats}
+          metric={metric}
+          selected={!!selected && metric !== undefined && call.stats?.speed?.[metric] === selected}
+        />
         {call.reason && <p>{inferenceReasons[call.reason]}</p>}
         {call.status === 'unknown' && (
           <p>Перед повтором сверьте сессию, изменения файлов и внешние действия инструментов.</p>
@@ -120,12 +129,17 @@ export function ModelMatrix() {
   const [routeId, selectRoute] = useState('')
   const routes = useQuery({ queryKey: ['routes'], queryFn: api.routes, enabled: pools.size > 0 })
   const scope = routes.data?.find((r) => r.id === routeId)
+  const combined = !!scope?.gateways && scope.gateways.length > 1 && !gateway
+  const manualGateway =
+    scope?.delegate && !scope.gateways ? byId.get(scope.connections[0])?.gatewayId : undefined
   const matched = rows
     .filter(
       (row) =>
         (!routeId ||
           (scope?.gateways?.includes(byId.get(row.connectionId)?.gatewayId ?? '') ??
-            scope?.connections.includes(row.connectionId))) &&
+            (manualGateway
+              ? byId.get(row.connectionId)?.gatewayId === manualGateway
+              : scope?.connections.includes(row.connectionId)))) &&
         (!tier || (row.tier ?? 'none') === tier) &&
         (!gateway || byId.get(row.connectionId)?.gatewayId === gateway) &&
         (!cli || row.harnesses.includes(cli)) &&
@@ -141,13 +155,14 @@ export function ModelMatrix() {
     .filter((view) => !outcome || (outcome === 'success' ? view.successful : view.excluded))
   const counts = new Map<string, number>()
   for (const view of matched) {
-    const id = byId.get(view.row.connectionId)?.gatewayId
+    const id = combined ? routeId : byId.get(view.row.connectionId)?.gatewayId
     if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
   }
   const visible = matched.filter((view) => !onlyReady || availability(view) === 0)
+  const across = isMetric(order) && !combined && !gateway
   const groups = new Map<string, typeof visible>()
   for (const view of visible) {
-    const key = byId.get(view.row.connectionId)?.gatewayId ?? ''
+    const key = across ? '' : combined ? routeId : (byId.get(view.row.connectionId)?.gatewayId ?? '')
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(view)
   }
@@ -217,6 +232,7 @@ export function ModelMatrix() {
             value={routeId}
             onChange={(id) => {
               selectRoute(id)
+              choose(routes.data?.find((r) => r.id === id)?.harness ?? '')
               selectGateway('')
               collapse([])
             }}
@@ -318,6 +334,13 @@ export function ModelMatrix() {
         </div>
       ) : (
         <>
+          {isMetric(order) && (
+            <p className={c.legend}>
+              Сравниваем медианы успешных рабочих вызовов. Без фильтра CLI выделен последний измеренный
+              CLI для каждой модели. Сначала идут модели с замерами. Скорость в токенах оценочная. Объём
+              ответа и нагрузка влияют на результат.
+            </p>
+          )}
           <p className={c.legend}>
             {order === 'tier'
               ? 'Внутри каждого тира сначала идут доступные модели. '
@@ -354,15 +377,19 @@ export function ModelMatrix() {
                               )
                             }}
                           >
-                            {hidden ? '▸' : '▾'} {first?.name} · с ответом{' '}
+                            {hidden ? '▸' : '▾'} {combined ? routeId : first?.name} · с ответом{' '}
                             {entries.filter((x) => availability(x) === 0).length} из {counts.get(group)}{' '}
-                            · {first?.baseUrl}
+                            ·{' '}
+                            {combined
+                              ? scope?.gateways?.map((id) => pools.get(id) ?? id).join(' → ')
+                              : first?.baseUrl}
                           </button>
                         </th>
                       </tr>
                     )}
                     {!hidden &&
-                      entries.map(({ row, calls }, i) => {
+                      entries.map((view, i) => {
+                        const { row } = view
                         const found = byId.get(row.connectionId)
                         const item = found?.model === row.model ? found : undefined
                         return (
@@ -381,6 +408,11 @@ export function ModelMatrix() {
                               <th scope="row">
                                 {item?.gatewayId ? (
                                   <>
+                                    {(combined || across) && (
+                                      <small>
+                                        {item.name} · {item.gatewayId}
+                                      </small>
+                                    )}
                                     <ModelDetails item={item} />
                                     <TierPicker item={item} />
                                     <small>
@@ -401,7 +433,7 @@ export function ModelMatrix() {
                               <td className={c.compatible}>
                                 <span className={c.mobileTitle}>Совместимость</span>
                                 <div>
-                                  {(group ? row.harnesses : harnesses).map((h) => {
+                                  {(group || item?.gatewayId ? row.harnesses : harnesses).map((h) => {
                                     const supported = row.harnesses.includes(h)
                                     const Icon = supported ? Check : Minus
                                     return (
@@ -419,7 +451,7 @@ export function ModelMatrix() {
                               </td>
                               <td className={c.catalog}>
                                 <span className={c.mobileTitle}>Каталог и время проверки</span>
-                                {group ? (
+                                {group || item?.gatewayId ? (
                                   <>
                                     <strong title={row.detail} data-color={catalogStates[row.status][1]}>
                                       {catalogStates[row.status][0]}
@@ -443,7 +475,7 @@ export function ModelMatrix() {
                               </td>
                               <td className={c.inference}>
                                 <span className={c.mobileTitle}>Последний вызов модели по CLI</span>
-                                <Calls calls={calls} />
+                                <Calls view={view} metric={isMetric(order) ? order : undefined} />
                               </td>
                             </tr>
                           </Fragment>

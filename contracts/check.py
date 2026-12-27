@@ -173,6 +173,12 @@ item = example["ModelMatrix"]["items"][0].copy()
 observations = item.pop("inference")
 check(model("ModelMatrixItem"), item)
 observation = observations[0]
+distribution = {"samples": 1, "median": 8.5, "p95": None, "lastAt": observation["observedAt"]}
+speed = {"calls": 2, "successes": 1, "tokensPerSecond": distribution}
+wire = {"calls": 3, "errors": 1, "unknown": 0, "outputTokens": None, "ttftP95Ms": None, "speed": speed}
+check(model("ModelMatrixItem"), {**item, "inference": [{**observation, "stats": wire}]})
+for bad in [{"median": -1}, {"samples": 0}, {"p95": -1}, {"lastAt": None}, {"prompt": "private"}]:
+    check(model("SpeedStats"), {**speed, "tokensPerSecond": {**distribution, **bad}}, False)
 check(model("InferenceObservation"), observation)
 check(model("InferenceObservation"), {**observation, "reason": "http_429", "status": "error"})
 check(model("InferenceObservation"), {**observation, "reason": "deadline_exceeded", "status": "unknown"})
@@ -196,7 +202,11 @@ check(model("ModelMatrixItem"), {**item,"tier":"D"}, False)
 route_fields = example["RouteFields"]
 pool = {**route_fields,"connections":[],"gateways":["first","second"],"fallbackOnLimit":False,"minTier":"A"}
 check(model("RouteFields"),pool)
-for extra in ({"gateways":[]},{"gateways":["first","first"]},{"minTier":"D"},{"connections":["x"]},{"fallbackOnLimit":True},{"delegate":True}):
+delegated = {**pool,"harness":"opencode","delegate":True}
+check(model("RouteFields"),delegated)
+check(model("Route"),{**delegated,"id":"cloud","revision":2})
+check(model("RouteFields"),{**delegated,"harness":"codex"},False)
+for extra in ({"gateways":[]},{"gateways":["first","first"]},{"minTier":"D"},{"connections":["x"]},{"fallbackOnLimit":True},{"delegate":"true"}):
     check(model("RouteFields"),{**pool,**extra},False)
 route = {**route_fields, "id": "writer", "revision": 1}
 check(model("RoutePage"), {"items": [route]})

@@ -13,6 +13,7 @@ const maxEventBytes = 1 << 20
 // protocol completion is unknown even on a clean TCP EOF.
 type meter struct {
 	start                   time.Time
+	readMs                  int64
 	obs                     *Observation
 	pending, event          []byte
 	tokens                  *int64
@@ -35,6 +36,7 @@ func (m *meter) feed(b []byte, stream bool) bool {
 		}
 		return true
 	}
+	m.readMs = time.Since(m.start).Milliseconds()
 	for len(b) > 0 {
 		n := bytes.IndexByte(b, '\n') + 1
 		if n == 0 {
@@ -108,6 +110,26 @@ func failureType(typ string) bool {
 	return typ == "error" || typ == "response.failed" || typ == "response.incomplete"
 }
 
+// Some providers include empty tool and reasoning fields on text deltas.
+func mixedDelta(delta map[string]any) bool {
+	for _, name := range []string{"tool_calls", "function_call", "reasoning_content", "reasoning", "audio"} {
+		switch value := delta[name].(type) {
+		case nil:
+			continue
+		case string:
+			if value == "" {
+				continue
+			}
+		case []any:
+			if len(value) == 0 {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func (m *meter) consume(b []byte, stream bool) {
 	b = bytes.TrimSpace(b)
 	if stream && bytes.Equal(b, []byte("[DONE]")) {
@@ -143,6 +165,12 @@ func (m *meter) consume(b []byte, stream bool) {
 		x["usage"] = res["usage"]
 	}
 	if u, ok := x["usage"].(map[string]any); ok {
+		for _, field := range []string{"output_tokens_details", "completion_tokens_details"} {
+			details, _ := u[field].(map[string]any)
+			if n, ok := details["reasoning_tokens"].(json.Number); ok && n != "0" {
+				m.obs.mixed = true
+			}
+		}
 		for _, k := range []string{"output_tokens", "completion_tokens"} {
 			if v, ok := u[k].(json.Number); ok {
 				if n, e := v.Int64(); e == nil && n >= 0 {
@@ -151,8 +179,19 @@ func (m *meter) consume(b []byte, stream bool) {
 			}
 		}
 	}
-	if !stream || m.obs.TTFTMs != nil {
+	if !stream {
 		return
+	}
+	// Provider usage can include tool arguments or hidden reasoning. Do
+	// not attribute those tokens to the visible text interval.
+	if item, ok := x["item"].(map[string]any); ok && item["type"] != "message" {
+		m.obs.mixed = true
+	}
+	if block, ok := x["content_block"].(map[string]any); ok && block["type"] != "text" {
+		m.obs.mixed = true
+	}
+	if typ == "response.function_call_arguments.delta" || typ == "response.reasoning_text.delta" {
+		m.obs.mixed = true
 	}
 	var text string
 	if typ == "response.output_text.delta" {
@@ -160,19 +199,26 @@ func (m *meter) consume(b []byte, stream bool) {
 	}
 	if typ == "content_block_delta" {
 		delta, _ := x["delta"].(map[string]any)
+		if delta["type"] != nil && delta["type"] != "text_delta" {
+			m.obs.mixed = true
+		}
 		text, _ = delta["text"].(string)
 	}
 	if choices, ok := x["choices"].([]any); ok && len(choices) > 0 {
 		choice, _ := choices[0].(map[string]any)
 		delta, _ := choice["delta"].(map[string]any)
+		if len(choices) > 1 || mixedDelta(delta) {
+			m.obs.mixed = true
+		}
 		text, _ = delta["content"].(string)
 	}
 	if text != "" {
-		n := time.Since(m.start).Milliseconds()
-		m.obs.TTFTMs = &n
+		m.obs.timing.Content(m.readMs, int64(utf8.RuneCountInString(text)))
+		m.obs.TTFTMs = m.obs.timing.FirstMs
 	}
 }
 func (m *meter) finish(stream bool) {
+	duration := time.Since(m.start).Milliseconds()
 	if !stream && !m.malformed {
 		m.consume(m.pending, false)
 	}
@@ -182,6 +228,7 @@ func (m *meter) finish(stream bool) {
 		if stream && m.dispatch != nil && !m.dispatch(m.pending) {
 			return
 		}
+		m.obs.durationMs = &duration
 		m.obs.Outcome = "success"
 		// Earlier chunks may only describe provisional usage.
 		m.obs.OutputTokens = m.tokens

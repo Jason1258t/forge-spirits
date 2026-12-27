@@ -28,7 +28,7 @@ type ModelMatrixItem struct {
 func (l *Library) ModelMatrix(ctx context.Context) ([]ModelMatrixItem, error) {
 	rows, err := l.db.QueryContext(ctx, poolStatsQuery+`
 SELECT c.data, CAST(coalesce(h.observed, 0) AS INTEGER), h.result,
-       coalesce(i.harness,''),coalesce(i.status,''),coalesce(i.observed,0),coalesce(i.delay,0),i.target,coalesce(r.reason,''),d.result,coalesce(s.calls,0),coalesce(s.errors,0),coalesce(s.unknowns,0),s.tokens,s.p95
+       coalesce(i.harness,''),coalesce(i.status,''),coalesce(i.observed,0),coalesce(i.delay,0),i.target,coalesce(r.reason,''),d.result,coalesce(s.calls,0),coalesce(s.errors,0),coalesce(s.unknowns,0),s.tokens,s.p95,s.samples
 FROM fs_connections c LEFT JOIN fs_health h ON h.id=c.id AND h.revision=c.revision
 LEFT JOIN fs_diagnostics d ON d.id=c.id AND d.revision=c.revision
 LEFT JOIN fs_inference i ON i.id=c.id AND i.revision=c.revision
@@ -42,11 +42,11 @@ WHERE c.data IS NOT NULL ORDER BY c.id,i.harness`)
 	items := []ModelMatrixItem{}
 	now := time.Now()
 	for rows.Next() {
-		var data, result, target, diagnostic []byte
+		var data, result, target, diagnostic, samples []byte
 		var observed, atNS, delay int64
 		var harness, outcome, reason string
 		var stats PoolStats
-		if err := rows.Scan(&data, &observed, &result, &harness, &outcome, &atNS, &delay, &target, &reason, &diagnostic, &stats.Calls, &stats.Errors, &stats.Unknown, &stats.OutputTokens, &stats.TTFTP95); err != nil {
+		if err := rows.Scan(&data, &observed, &result, &harness, &outcome, &atNS, &delay, &target, &reason, &diagnostic, &stats.Calls, &stats.Errors, &stats.Unknown, &stats.OutputTokens, &stats.TTFTP95, &samples); err != nil {
 			return nil, err
 		}
 		c, err := decode(data)
@@ -69,7 +69,11 @@ WHERE c.data IS NOT NULL ORDER BY c.id,i.harness`)
 			})
 		}
 		if item, ok := inferenceStatus(now, c, harness, outcome, atNS, delay, target); ok {
-			if stats.Calls > 0 && c.GatewayID != "" {
+			if stats.Calls > 0 {
+				stats.Speed, err = summarizeSpeed(samples, now)
+				if err != nil {
+					return nil, err
+				}
 				item.Stats = &stats
 			}
 			item.Reason = inferenceReason(outcome, reason)

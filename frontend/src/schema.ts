@@ -641,6 +641,26 @@ export interface components {
             unknown: number;
             outputTokens: number | null;
             ttftP95Ms: number | null;
+            speed?: components["schemas"]["SpeedStats"];
+        };
+        /** @description Live calls in this connection revision and CLI window. Only successful calls contribute measurements. Missing metrics are unknown. */
+        SpeedStats: {
+            calls: number;
+            successes: number;
+            ttftMs?: components["schemas"]["SpeedDistribution"];
+            durationMs?: components["schemas"]["SpeedDistribution"];
+            maxGapMs?: components["schemas"]["SpeedDistribution"];
+            charsPerSecond?: components["schemas"]["SpeedDistribution"];
+            /** @description Estimated from provider output tokens and the first-to-last text interval. */
+            tokensPerSecond?: components["schemas"]["SpeedDistribution"];
+        };
+        SpeedDistribution: {
+            samples: number;
+            median: number;
+            /** @description Nearest rank with at least 20 known values. */
+            p95: number | null;
+            /** Format: date-time */
+            lastAt: string;
         };
         InferenceObservation: {
             stats?: components["schemas"]["PoolStats"];
@@ -740,11 +760,11 @@ export interface components {
             items: components["schemas"]["Connection"][];
         };
         RouteFields: {
-            /** @description Ordered subscriptions for pre-launch selection only. */
+            /** @description Ordered subscriptions for the advisor and the shared step matrix. */
             gateways?: string[];
             /** @enum {string} */
             minTier?: "S" | "A" | "B" | "C";
-            /** @description Allow OpenCode step profiles from the same gateway and the requested tier or higher. */
+            /** @description Allow OpenCode Chat steps on the approved route at the requested tier or higher. */
             delegate?: boolean;
             harness: string;
             /** @description Connection IDs in priority order, preferred first. */
@@ -753,13 +773,13 @@ export interface components {
             fallbackOnLimit: boolean;
             maxCalls: number;
             timeoutSeconds: number;
-        };
+        } & unknown;
         Route: {
-            /** @description Ordered subscriptions for pre-launch selection only. */
+            /** @description Ordered subscriptions for the advisor and the shared step matrix. */
             gateways?: string[];
             /** @enum {string} */
             minTier?: "S" | "A" | "B" | "C";
-            /** @description Allow OpenCode step profiles from the same gateway and the requested tier or higher. */
+            /** @description Allow OpenCode Chat steps on the approved route at the requested tier or higher. */
             delegate?: boolean;
             id: string;
             revision: number;
@@ -770,7 +790,7 @@ export interface components {
             fallbackOnLimit: boolean;
             maxCalls: number;
             timeoutSeconds: number;
-        };
+        } & unknown;
         RoutePage: {
             items: components["schemas"]["Route"][];
         };
