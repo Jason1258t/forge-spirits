@@ -43,8 +43,9 @@ func (w *Worker) featureInput(ctx context.Context, v t.Task, b projectBinding) (
 	if !ok || prev != nil && (prev.Authority != w.durable.Authority || prev.Commit != profile.Commit) {
 		return "", false
 	}
-	if prior := v.Workspace.Implementation; prior != nil && prior.Base != profile.Commit {
-		// Revoking a result is not permission to rebuild over its old changes.
+	if prior := v.Workspace.Implementation; prior != nil && prev == nil && prior.Base != profile.Commit {
+		// A replacement root must start at the clean original base. A
+		// successor instead uses the reverified parent's exact new commit.
 		return "", false
 	}
 	return profile.Commit, true

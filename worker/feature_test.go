@@ -64,14 +64,16 @@ func (db *delayedIntent) ResolveOrder(ctx context.Context, w ts.Write, k ts.Key,
 
 func TestFeatureOneSlot(t *testing.T) {
 	for _, policy := range []string{"together", "sequential", "immediate"} {
-		t.Run(policy, func(t *testing.T) { featureScenario(t, policy) })
+		t.Run(policy, func(t *testing.T) { featureScenario(t, policy, false) })
 	}
 }
 
+func TestFeatureReplan(t *testing.T) { featureScenario(t, "together", true) }
+
 // Real runner, verification, bare Git, local acceptance, ledger, SQLite
 // and directory target. Only loss/delay of the task receipt is injected.
-func featureScenario(t *testing.T, policy string) {
-	ctx, cancel := context.WithTimeout(t.Context(), 70*time.Second)
+func featureScenario(t *testing.T, policy string, replan bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	f, repo := queuedDelivery(t)
 	harness, e := os.Executable()
@@ -80,7 +82,7 @@ func featureScenario(t *testing.T, policy string) {
 	original, e := os.ReadFile(cfgFile)
 	must(t, e)
 	yaml, _, _ := strings.Cut(string(original), "paths:")
-	yaml += fmt.Sprintf(`paths: [format.json, mechanic.txt, check.txt]
+	yaml += fmt.Sprintf(`paths: [format.json, mechanic.txt, check.txt, revision.txt]
 argv: [%q, "-test.run=^TestFeatureHarness$", "--", "build-step"]
 verifyArgv: [%q, "-test.run=^TestFeatureHarness$", "--", "verify-step"]
 envAllow: []
@@ -147,17 +149,66 @@ envAllow: []
 	wait := &delayedIntent{Authority: worker, started: make(chan struct{}), resume: make(chan struct{})}
 	done := make(chan error, 1)
 	base := initial
-	for i := 0; i < 3; i++ {
-		for len(w.durable.Attempts) <= i || w.durable.Attempts[i].Stage != "delivering" {
+	count := 3
+	if replan {
+		count = 6
+	}
+	var oldTip string
+	for index := 0; index < count; index++ {
+		i := index % 3
+		if index == 3 {
+			oldTip = base
+			for _, j := range []int{0, 2, 1} {
+				v := read(j)
+				_, e = db.Amend(ctx, write(fmt.Sprint("revoke", j)), v.Key, v.Revision, ts.Edit{Version: v.Workspace.Version, Revoke: true})
+				must(t, e)
+				if j == 0 {
+					if _, e = gate.PublishFeature(ctx, worker, target); !errors.Is(e, delivery.ErrConflict) {
+						t.Fatal("published revoked prefix", e)
+					}
+					if entries, e := os.ReadDir(target.Directory); e != nil || len(entries) != 0 {
+						t.Fatal("unexpected effect")
+					}
+				}
+			}
+			root := read(0)
+			root.Fields.Description += "\nrevision-2"
+			_, e = db.Amend(ctx, write("corrected"), root.Key, root.Revision, ts.Edit{Version: root.Workspace.Version, Fields: &root.Fields})
+			must(t, e)
+			for j := range 3 {
+				v := read(j)
+				_, e = db.Enqueue(ctx, write(fmt.Sprint("retry", j)), v.Key, v.Revision)
+				must(t, e)
+			}
+			w.provisioner.next = time.Time{}
 			tick()
-			if len(w.durable.Attempts) > i {
-				a := w.durable.Attempts[i]
+			if len(w.durable.Attempts) != 3 {
+				t.Fatal("started over revoked commits")
+			}
+			w.Close()
+			// The operator keeps the old branch and journal for audit.
+			// A fresh private chain starts from the original trusted base.
+			next := filepath.Join(t.TempDir(), "replan.git")
+			chainGit(t, repo, "clone", "--bare", "--local", "--no-hardlinks", "--template=", "--", repo, next)
+			chainGit(t, next, "update-ref", "refs/heads/work", initial)
+			profile.Steps[0].Target = next
+			service.StateDir = filepath.Join(t.TempDir(), "replan-ledger")
+			gate, e = delivery.NewGate(service.StateDir, profile)
+			must(t, e)
+			w, e = Open(ctx, f.cfg, Ports{Tasks: db, Delivery: gate})
+			must(t, e)
+			base = initial
+		}
+		for len(w.durable.Attempts) <= index || w.durable.Attempts[index].Stage != "delivering" {
+			tick()
+			if len(w.durable.Attempts) > index {
+				a := w.durable.Attempts[index]
 				if a.Stage == "closed" || a.Stage == "interrupted" {
 					t.Fatal(i, a.Stage, a.Git.Result.Reason, a.Status)
 				}
 			}
 		}
-		a := w.durable.Attempts[i]
+		a := w.durable.Attempts[index]
 		if a.Claim.Key != keys[i] || a.Git.Commit != base {
 			t.Fatal("wrong base", i, base, a.Git.Commit)
 		}
@@ -194,7 +245,7 @@ envAllow: []
 			w.provisioner.next = time.Time{}
 			tick()
 		}
-		if len(w.durable.Attempts) != i+1 || read(i+1).Status != "blocked" {
+		if len(w.durable.Attempts) != index+1 || read(i+1).Status != "blocked" {
 			t.Fatal("premature successor")
 		}
 		order.ID = "ship-" + order.ID
@@ -214,7 +265,13 @@ envAllow: []
 		}
 		t.Logf("step %d base %s commit %s tree %s", i+1, a.Git.Commit, base, a.Git.Result.Tree)
 		target.Tip = base
-		if policy == "together" && i == 2 {
+		if index >= 3 {
+			updated := chainGit(t, profile.Steps[0].Target, "show", base+":revision.txt")
+			if updated != "2" || v.Generation != 2 || chainGit(t, bare, "rev-parse", "work") != oldTip {
+				t.Fatal("invalid rebuild", updated, v.Generation)
+			}
+		}
+		if !replan && policy == "together" && i == 2 {
 			if dir := os.Getenv("FS_TEST_FEATURE_PREVIEW"); dir != "" {
 				// Export only this synthetic catalog for a separate, read-only UI demonstration.
 				must(t, os.Mkdir(dir, 0700))
@@ -335,6 +392,9 @@ func TestFeatureHarness(t *testing.T) {
 		must(t, err)
 		title, _, _ := strings.Cut(string(input), "\n")
 		if title == featureTitles[0] {
+			if strings.Contains(string(input), "revision-2") {
+				must(t, os.WriteFile("revision.txt", []byte("2"), 0600))
+			}
 			must(t, os.WriteFile(featureFiles[0], []byte(featureValues[0]), 0600))
 			return
 		}
