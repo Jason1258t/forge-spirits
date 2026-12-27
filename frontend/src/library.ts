@@ -20,6 +20,13 @@ export const compatibility: Record<Format, string[]> = {
 }
 export type Settings = Schemas['ConnectionFields']
 export type Connection = Schemas['Connection']
+export function providerNames(items: Connection[]) {
+  const pools = new Map<string, string>()
+  for (const item of items) {
+    if (item.gatewayId) pools.set(item.gatewayId, item.name)
+  }
+  return new Map([...pools].sort((a, b) => a[1].localeCompare(b[1])))
+}
 export type Probe = Schemas['ProbeResult']
 export type Observation = Schemas['AnalyticsItem']
 export const reference = /^env:[A-Za-z_][A-Za-z0-9_]*$/

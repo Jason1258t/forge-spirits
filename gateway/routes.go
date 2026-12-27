@@ -71,7 +71,12 @@ func (r Route) targets(ctx context.Context, tx *sql.Tx, l *Library) ([]Connectio
 		if e != nil {
 			return nil, nil, e
 		}
-		if c.ID != id || !slices.Contains(c.Harnesses, r.Harness) || (r.FallbackOnLimit && len(out) > 0 && out[0].Format != c.Format) {
+		// Enforce subscription scope both on save and on every launch, even
+		// when the first target is disabled or excluded by observations.
+		if len(out) > 0 && (out[0].GatewayID != c.GatewayID || r.FallbackOnLimit && out[0].Format != c.Format) {
+			return nil, nil, ErrRoute
+		}
+		if c.ID != id || !slices.Contains(c.Harnesses, r.Harness) {
 			return nil, nil, ErrRoute
 		}
 		out = append(out, c)

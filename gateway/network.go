@@ -210,7 +210,7 @@ func StartRoutesWithBudgetStop(ctx context.Context, routes []Connection, limit i
 	keys := make([]string, len(routes))
 	seen := map[string]bool{}
 	for i, route := range routes {
-		if !route.Enabled || route.Format != c.Format || seen[route.ID] {
+		if !route.Enabled || route.GatewayID != c.GatewayID || route.Format != c.Format || seen[route.ID] {
 			return nil, ErrInvalid
 		}
 		seen[route.ID] = true

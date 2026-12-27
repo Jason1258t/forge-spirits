@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, FlaskConical, Minus, RefreshCw, Search, Table2 } from 'lucide-react'
 import { api } from './api'
-import { harnessName, harnessNames, type Connection } from './library'
+import { harnessName, harnessNames, providerNames, type Connection } from './library'
 import { HarnessSelect, ModuleError, useCatalogProbe } from './libraryUi'
 import { catalogStates, inferenceReasons, inferenceStates, routeView, type ModelEntry } from './matrix'
 import { demo, Problem } from './types'
@@ -120,9 +120,12 @@ export function ModelMatrix() {
   )
   const byId = new Map((library.error ? [] : (library.data ?? [])).map((item) => [item.id, item]))
   const [collapsed, collapse] = useState<string[]>([])
+  const pools = providerNames([...byId.values()])
+  const [gateway, selectGateway] = useState('')
   const visible = rows
     .filter(
       (row) =>
+        (!gateway || byId.get(row.connectionId)?.gatewayId === gateway) &&
         (!cli || row.harnesses.includes(cli)) &&
         (!status || row.status === status) &&
         [
@@ -178,6 +181,24 @@ export function ModelMatrix() {
           />
         </label>
         <HarnessSelect value={cli} change={choose} options={harnesses} />
+        {(pools.size > 0 || gateway) && (
+          <Select
+            label="Шлюз исполнителя"
+            value={gateway}
+            onChange={(id) => {
+              selectGateway(id)
+              collapse([])
+            }}
+            content={gateway ? (pools.get(gateway) ?? 'Шлюз недоступен') : 'Все шлюзы'}
+          >
+            <option value="">Все шлюзы</option>
+            {[...pools].map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        )}
         <Select
           label="Состояние каталога"
           value={status}
@@ -218,6 +239,7 @@ export function ModelMatrix() {
               onClick={() => {
                 search('')
                 choose('')
+                selectGateway('')
                 filter('')
                 setOutcome('')
               }}

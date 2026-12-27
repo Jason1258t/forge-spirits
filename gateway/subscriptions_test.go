@@ -55,6 +55,21 @@ func TestSubscriptionMigrationAndStatistics(t *testing.T) {
 	if err != nil || len(plan) != 1 || plan[0].ID != old.ID || plan[0].Revision != old.Revision {
 		t.Fatal(plan, err)
 	}
+	other := second.Gateway.target(l.keyDir, old.Model)
+	mixed := route
+	mixed.Connections = []string{old.ID, other.ID}
+	for _, reserve := range []bool{false, true} {
+		mixed.FallbackOnLimit = reserve
+		if _, err := l.ChangeRoute(ctx, "cli", "mixed", mixed, false); !errors.Is(err, ErrRoute) {
+			t.Fatal("mixed subscriptions accepted", err)
+		}
+	}
+	if _, err := l.Select(ctx, mixed.Harness, mixed.Connections); !errors.Is(err, ErrRoute) {
+		t.Fatal("mixed CLI selection accepted", err)
+	}
+	if _, err := StartRoutes(ctx, []Connection{plan[0], other}, 1, nil); !errors.Is(err, ErrInvalid) {
+		t.Fatal("mixed relay accepted", err)
+	}
 	// Each physical call contributes once. A missing usage sample poisons only
 	// the token sum, not latency or counts. Same model via another key is isolated.
 	for i := int64(1); i <= 20; i++ {

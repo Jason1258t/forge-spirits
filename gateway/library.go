@@ -302,10 +302,20 @@ func (l *Library) Select(ctx context.Context, harness string, ids []string) (Con
 	if err != nil {
 		return Connection{}, err
 	}
-	for _, id := range ids {
+	var selected Connection
+	var scope string
+	for i, id := range ids {
 		c, e := l.Get(ctx, id)
 		if e != nil {
 			return Connection{}, e
+		}
+		if i == 0 {
+			scope = c.GatewayID
+		} else if c.GatewayID != scope {
+			return Connection{}, ErrRoute
+		}
+		if selected.ID != "" {
+			continue
 		}
 		ok, e := eligible(ctx, l.db, c, harness, policy)
 		if e != nil {
@@ -314,7 +324,10 @@ func (l *Library) Select(ctx context.Context, harness string, ids []string) (Con
 		if !ok {
 			continue
 		}
-		return c, nil
+		selected = c
+	}
+	if selected.ID != "" {
+		return selected, nil
 	}
 	return Connection{}, errors.New("no enabled compatible route with bound credential and available endpoint")
 }

@@ -14,6 +14,8 @@ export function chainError(fields: RouteFields, library: Connection[]) {
   const targets = connections.map((id) => library.find((c) => c.id === id))
   for (const [i, target] of targets.entries()) {
     if (!target) return 'Нет подключения ' + connections[i] + '. Уберите его из цепочки.'
+    if (target.gatewayId !== targets[0]?.gatewayId)
+      return 'Выберите модели одного шлюза для всей цепочки.'
     if (!target.harnesses.includes(harness))
       return target.name + ' не поддерживает ' + harnessName(harness) + '.'
   }

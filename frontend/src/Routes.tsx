@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Network, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { api } from './api'
-import { formats, harnessName, harnessNames, type Connection } from './library'
+import { formats, harnessName, harnessNames, providerNames, type Connection } from './library'
 import { chainError, limits, routeId, validLimit, type Route, type RouteFields } from './routeSettings'
 import { Problem } from './types'
 import { ErrorBox, Loading, Modal } from './ui'
@@ -92,11 +92,15 @@ function Chain({
   )
 }
 
-function Summary({ item }: { item: Route }) {
+function Summary({ item, library }: { item: Route; library: Connection[] }) {
+  const primary = library.find((c) => c.id === item.connections[0])
   return (
     <dl className={c.info}>
       <dt>Исполнитель</dt>
-      <dd>{harnessName(item.harness)}</dd>
+      <dd>
+        {harnessName(item.harness)}
+        {primary?.gatewayId && ' · ' + primary.name}
+      </dd>
       <dt>Лимиты</dt>
       <dd>
         {item.maxCalls} POST · {item.timeoutSeconds} с
@@ -156,8 +160,15 @@ function RouteEditor({
     if (!busy) close()
   }
   const [query, search] = useState('')
+  const pools = providerNames(library)
+  const [gateway, selectGateway] = useState(() =>
+    base
+      ? (library.find((c) => c.id === base.connections[0])?.gatewayId ?? '')
+      : (pools.keys().next().value ?? ''),
+  )
   const available = library.filter(
     (x) =>
+      (x.gatewayId ?? '') === gateway &&
       !connections.includes(x.id) &&
       [x.name, x.model, x.id, x.baseUrl].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   )
@@ -207,6 +218,26 @@ function RouteEditor({
             <small data-color="red">
               Начните ID с латинской буквы или цифры. Допустимы точка, дефис и подчёркивание.
             </small>
+          )}
+          {pools.size > 0 && (
+            <label>
+              Шлюз исполнителя
+              <select
+                value={gateway}
+                onChange={(e) => {
+                  selectGateway(e.target.value)
+                  search('')
+                  set({ ...fields, connections: [], fallbackOnLimit: false })
+                }}
+              >
+                {[...pools].map(([key, name]) => (
+                  <option key={key} value={key}>
+                    {name}
+                  </option>
+                ))}
+                {library.some((c) => !c.gatewayId) && <option value="">Ручные подключения</option>}
+              </select>
+            </label>
           )}
           {library.length > 12 && (
             <label>
@@ -315,7 +346,7 @@ function RouteEditor({
             <p>
               На сервере · v{reread.data.revision} · {reread.data.connections.join(' → ')}
             </p>
-            <Summary item={reread.data} />
+            <Summary library={library} item={reread.data} />
             {unknown
               ? 'Сверьте запись с исходным запросом.'
               : base
@@ -381,7 +412,7 @@ export function Routes() {
       <div className={c.heading}>
         <div>
           <h1>Маршруты</h1>
-          <p>Выберите исполнителя и приоритет подключений. Сохранение маршрута не запускает CLI.</p>
+          <p>Выберите CLI и шлюз исполнителя. Задайте приоритет моделей внутри одной подписки.</p>
         </div>
         <button
           className={s.primary}
@@ -456,7 +487,7 @@ export function Routes() {
                       <code>Ревизия {item.revision}</code>
                     </div>
                   </div>
-                  <Summary item={item} />
+                  <Summary library={connections} item={item} />
                   <Chain fields={item} library={connections} />
                   {issue && <small data-color="orange">{issue}</small>}
                   <div className={c.actions}>
