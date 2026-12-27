@@ -2,18 +2,22 @@ package worker
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"time"
 
 	t "forge.local/contracts/taskservice/v1"
 )
 
 type Command struct {
-	ID        string    `json:"commandId"`
-	Epoch     string    `json:"expectedEpoch"`
-	Actor     string    `json:"actorId"`
-	Action    string    `json:"action"`
-	AttemptID string    `json:"attemptId,omitempty"`
-	Expires   time.Time `json:"expiresAt,omitzero"`
+	Source           string    `json:"source,omitempty"`
+	ExpectedRevision uint64    `json:"expectedRevision,omitempty"`
+	ID               string    `json:"commandId"`
+	Epoch            string    `json:"expectedEpoch"`
+	Actor            string    `json:"actorId"`
+	Action           string    `json:"action"`
+	AttemptID        string    `json:"attemptId,omitempty"`
+	Expires          time.Time `json:"expiresAt,omitzero"`
 }
 type Result struct {
 	Intent   Command   `json:"intent"`
@@ -89,10 +93,12 @@ func (w *Worker) Apply(c Command, allowed bool, accepted func(Result)) (Result, 
 	}
 	// Only expose command effects after the final checkpoint. On a
 	// storage error we keep previous receipts and the pre-command view.
+	attachments := w.durable.Attachments
 	paused, stopping, next := w.durable.Paused, w.stopping, w.provisioner.next
 	var target *attempt
 	var cancelled bool
 	unknown := func() (Result, error) {
+		w.durable.Attachments = attachments
 		w.durable.Paused, w.stopping, w.provisioner.next = paused, stopping, next
 		if target != nil {
 			target.Cancel = cancelled
@@ -110,7 +116,11 @@ func (w *Worker) Apply(c Command, allowed bool, accepted func(Result)) (Result, 
 	case !c.Expires.IsZero() && !time.Now().Before(c.Expires):
 		r.Phase = "expired"
 		r.Reason = "expired"
-	case c.Action != "pause" && c.Action != "resume" && c.Action != "cancelAttempt" && !(c.Action == "stop" && c.Actor == "local"):
+	case c.Action == "configureAttachments" && (c.ExpectedRevision != attachments.Revision || c.ExpectedRevision == ^uint64(0)):
+		r.Reason = "revision_conflict"
+	case c.Action == "configureAttachments" && (c.AttemptID != "" || c.Source != "off" && c.Source != "local" && c.Source != "artifacts"):
+		r.Reason = "invalid_request"
+	case c.Action != "configureAttachments" && c.Action != "pause" && c.Action != "resume" && c.Action != "cancelAttempt" && !(c.Action == "stop" && c.Actor == "local"):
 		r.Reason = "invalid_request"
 	default:
 		if c.Action == "cancelAttempt" {
@@ -140,6 +150,17 @@ func (w *Worker) Apply(c Command, allowed bool, accepted func(Result)) (Result, 
 		}
 		if target != nil {
 			target.Cancel = true
+		} else if c.Action == "configureAttachments" {
+			// Provisioning an empty private directory is idempotent. Access and the
+			// final receipt become visible together in the checkpoint below.
+			if c.Source == "local" {
+				dir := filepath.Join(w.cfg.Worker.DataDir, "attachments")
+				if os.MkdirAll(dir, 0700) != nil || Private(dir, os.ModeDir) != nil {
+					r.Phase, r.Reason = "failed", "storage_unavailable"
+					break
+				}
+			}
+			w.durable.Attachments = AttachmentModule{Source: c.Source, Revision: attachments.Revision + 1}
 		} else if c.Action == "stop" {
 			w.stopping = true
 		} else {

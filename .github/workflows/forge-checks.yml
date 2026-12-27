@@ -149,3 +149,6 @@ jobs:
       - name: Check real Go API from Chromium
         working-directory: frontend
         run: npm run e2e -- --config=playwright.backend.config.ts --workers=1
+      - name: Manage Worker modules and task attachments over mTLS
+        working-directory: frontend
+        run: npm run e2e -- --config=playwright.workspace.config.ts --workers=1

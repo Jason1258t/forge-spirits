@@ -856,6 +856,26 @@ pre {
 .grid > div {
   max-width: 480px;
 }
+@media (min-width: 900px) {
+  .grid > div:only-child {
+    max-width: none;
+  }
+  .grid > div:only-child > .panel:has([aria-label='Модули Worker']) {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+    column-gap: 32px;
+    align-content: start;
+  }
+  .grid > div:only-child > .panel > * {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .grid > div:only-child > .panel > [aria-label='Модули Worker'] {
+    grid-column: 2;
+    grid-row: 1 / span 12;
+    align-self: start;
+  }
+}
 .grid button {
   width: 100%;
 }

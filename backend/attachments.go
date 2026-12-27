@@ -1,72 +1,69 @@
 package backend
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
-	st "forge.local/contracts/storage/v1"
+	"forge.local/attachments"
 	ts "forge.local/contracts/taskservice/v1"
-	"github.com/google/uuid"
 )
 
-const maxUpload = 8 << 20
-const stagingTTL = 24 * time.Hour
+const maxUpload = attachments.MaxBytes
 
-func attachmentObject(project string, a ts.Attachment) st.Object {
-	return st.Object{ProjectID: project, ArtifactID: a.ID, SizeBytes: a.SizeBytes, SHA256: a.SHA256}
+// Attachment deployment is owned by the enrolled Worker. Never infer it
+// from a project, a configured artifact store, or a stale offline snapshot.
+func (q *request) attachmentScope(authority string) (attachments.Scope, string, error) {
+	id := q.cfg.AttachmentWorker
+	scope := attachments.Scope{Worker: id, Authority: authority, Project: q.Project}
+	if q.files == nil || id == "" {
+		return scope, "", unsupportedWorkspace
+	}
+	w, err := load(q.db, id)
+	if err != nil || !w.Control || w.Authority != authority || q.cfg.Workers[id].AuthorityID != authority {
+		return scope, "", ts.ErrUnavailable
+	}
+	if !slices.Contains(w.Capabilities, "configureAttachments") || w.AttachmentRevision == 0 {
+		return scope, "", unsupportedWorkspace
+	}
+	if w.AttachmentSource == "off" {
+		return scope, "", problem{409, "attachments_disabled"}
+	}
+	if q.cfg.AttachmentStores[w.AttachmentSource] == nil {
+		return scope, "", ts.ErrUnavailable
+	}
+	return scope, w.AttachmentSource, nil
 }
 
-// Store only the transport intent and a fingerprint. The task authority owns
-// metadata, links and evidence retention. Never keep a database lock over I/O.
-func (q *request) reserveUpload(authority string, a *ts.Attachment) (bool, error) {
-	tx, err := q.db.BeginTx(q, nil)
-	if err != nil {
-		return false, err
+func fileError(err error) error {
+	switch {
+	case errors.Is(err, attachments.ErrDenied):
+		return denied
+	case errors.Is(err, attachments.ErrInvalid):
+		return invalid
+	case errors.Is(err, attachments.ErrReuse):
+		return ts.ErrKeyReuse
+	case errors.Is(err, attachments.ErrQuota):
+		return problem{413, "project_upload_quota"}
+	case errors.Is(err, attachments.ErrExpired):
+		return problem{410, "upload_expired"}
+	case errors.Is(err, attachments.ErrUnknown):
+		return ts.ErrUnknown
+	case err != nil:
+		return ts.ErrUnavailable
+	default:
+		return nil
 	}
-	defer tx.Rollback()
-	var project string
-	var digest []byte
-	err = tx.QueryRowContext(q, "SELECT project,artifact,fingerprint FROM panel_uploads WHERE authority=? AND actor=? AND intent=?", authority, q.actor, q.key).Scan(&project, &a.ID, &digest)
-	if err == nil {
-		hash := sha256.Sum256(encode(a))
-		if project != q.Project || !bytes.Equal(digest, hash[:]) {
-			return false, ts.ErrKeyReuse
-		}
-		return false, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	now := time.Now()
-	var count, size int64
-	if err := tx.QueryRowContext(q, "SELECT count(*),coalesce(sum(size),0) FROM panel_uploads WHERE authority=? AND project=? AND started>?", authority, q.Project, now.Add(-stagingTTL).Unix()).Scan(&count, &size); err != nil {
-		return false, err
-	}
-	if count >= 512 || size+a.SizeBytes > 128<<20 {
-		return false, problem{413, "project_upload_quota"}
-	}
-	a.ID = "upload-" + uuid.NewString()
-	hash := sha256.Sum256(encode(a))
-	if _, err := tx.ExecContext(q, "INSERT INTO panel_uploads(authority,project,actor,intent,artifact,fingerprint,size,started) VALUES(?,?,?,?,?,?,?,?)", authority, q.Project, q.actor, q.key, a.ID, hash[:], a.SizeBytes, now.Unix()); err != nil {
-		return false, err
-	}
-	if tx.Commit() != nil {
-		return false, ts.ErrUnknown
-	}
-	return true, nil
 }
 
 type attachmentEditor interface {
@@ -95,10 +92,14 @@ func (q *request) uploadAuthority(editor attachmentEditor) (string, error) {
 func (q *request) uploadTaskAttachment(r *http.Request) (ts.Attachment, error) {
 	var a ts.Attachment
 	editor, ok := q.editor.(attachmentEditor)
-	if !ok || q.cfg.Blobs == nil {
+	if !ok || q.files == nil {
 		return a, unsupportedWorkspace
 	}
 	authority, err := q.uploadAuthority(editor)
+	if err != nil {
+		return a, err
+	}
+	scope, source, err := q.attachmentScope(authority)
 	if err != nil {
 		return a, err
 	}
@@ -136,57 +137,23 @@ func (q *request) uploadTaskAttachment(r *http.Request) (ts.Attachment, error) {
 	default:
 		a.MediaType = "application/octet-stream"
 	}
-	first, err := q.reserveUpload(authority, &a)
-	if err != nil {
-		return a, err
-	}
-	expected := attachmentObject(q.Project, a)
-	if first {
-		// Both supported stores read back and verify the bytes before success.
-		if q.cfg.Blobs.PutIfAbsent(q, expected, bytes.NewReader(data)) == nil {
-			return a, nil
-		}
-	}
-	// A duplicate, a restart or a lost response must never produce a second POST.
-	actual, err := q.cfg.Blobs.Stat(q, q.Project, a.ID)
-	if err != nil || actual != expected {
-		return a, ts.ErrUnknown
-	}
-	return a, nil
+	f, err := q.files.Put(q, scope, q.actor, q.key, source, attachments.File(a), data)
+	return ts.Attachment(f), fileError(err)
 }
 
 func (q *request) checkUpload(authority string, a ts.Attachment) error {
-	if q.cfg.Blobs == nil {
-		return unsupportedWorkspace
-	}
-	var digest []byte
-	var started int64
-	err := q.db.QueryRowContext(q, "SELECT fingerprint,started FROM panel_uploads WHERE authority=? AND project=? AND actor=? AND artifact=?", authority, q.Project, q.actor, a.ID).Scan(&digest, &started)
-	if errors.Is(err, sql.ErrNoRows) {
-		return denied
-	}
+	scope, _, err := q.attachmentScope(authority)
 	if err != nil {
-		return ts.ErrUnavailable
+		return err
 	}
-	hash := sha256.Sum256(encode(a))
-	if !bytes.Equal(digest, hash[:]) {
-		return denied
-	}
-	if time.Since(time.Unix(started, 0)) >= stagingTTL {
-		return problem{410, "upload_expired"}
-	}
-	actual, err := q.cfg.Blobs.Stat(q, q.Project, a.ID)
-	if err != nil || actual != attachmentObject(q.Project, a) {
-		return ts.ErrUnavailable
-	}
-	return nil
+	return fileError(q.files.Verify(q, scope, q.actor, attachments.File(a)))
 }
 
 func (q *request) downloadTaskAttachment(dst http.ResponseWriter) error {
 	if !q.allowed(Access{Operation: "getTask", Project: q.Project, Task: q.Task}) {
 		return denied
 	}
-	if q.cfg.Blobs == nil {
+	if q.files == nil {
 		return unsupportedWorkspace
 	}
 	key := ts.Key{ProjectID: q.Project, TaskID: q.Task}
@@ -206,7 +173,15 @@ func (q *request) downloadTaskAttachment(dst http.ResponseWriter) error {
 		if !q.allowed(access) || (a.Purpose != "input" && a.Purpose != "diagnostic") || a.SizeBytes < 1 || a.SizeBytes > maxUpload {
 			return denied
 		}
-		f, err := q.cfg.Blobs.Open(q, attachmentObject(q.Project, a))
+		authority, err := q.catalog.AuthorityID(q)
+		if err != nil || authority == "" {
+			return ts.ErrUnavailable
+		}
+		scope, _, err := q.attachmentScope(authority)
+		if err != nil {
+			return err
+		}
+		f, err := q.files.Open(q, scope, attachments.File(a))
 		if err != nil {
 			return ts.ErrUnavailable
 		}

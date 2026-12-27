@@ -15,6 +15,7 @@ export default defineConfig({
   webServer: [
     {
       cwd: '../backend',
+      timeout: 180000,
       command: 'sh ../frontend/tests/workspace-server.sh',
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
       url: backend + '/api/v1/projects',

@@ -26,6 +26,7 @@ import (
 	"forge.local/backend/operations"
 	"forge.local/backend/repositories"
 	"forge.local/blobhttp"
+	st "forge.local/contracts/storage/v1"
 	ts "forge.local/contracts/taskservice/v1"
 	"forge.local/gateway"
 	"forge.local/taskpg"
@@ -138,7 +139,7 @@ func (o settings) config() (backend.Config, *tls.Config, error) {
 	if err != nil {
 		return cfg, nil, err
 	}
-	cfg.Workers = map[string]backend.Enrollment{o.worker: {Name: o.worker, CertificateSHA256: sha256.Sum256(leaf.Raw), Capabilities: []string{"pause", "resume", "cancelAttempt", "sessions"}}}
+	cfg.Workers = map[string]backend.Enrollment{o.worker: {Name: o.worker, CertificateSHA256: sha256.Sum256(leaf.Raw), Capabilities: []string{"pause", "resume", "cancelAttempt", "sessions", "configureAttachments"}}}
 	transport := &tls.Config{Certificates: []tls.Certificate{pair}, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS13}
 	return cfg, transport, nil
 }
@@ -241,6 +242,8 @@ func (o settings) run(ctx context.Context) error {
 		return ts.ErrUnavailable
 	}
 	if o.worker != "" {
+		cfg.AttachmentWorker = o.worker
+		cfg.AttachmentStores = map[string]st.BlobStore{"artifacts": cfg.Blobs, "local": localstore.Volume{Directory: filepath.Join(o.data, "attachments")}}
 		e := cfg.Workers[o.worker]
 		e.AuthorityID = authority
 		cfg.Workers[o.worker] = e

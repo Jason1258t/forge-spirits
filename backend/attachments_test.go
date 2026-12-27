@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"forge.local/blobhttp"
+	st "forge.local/contracts/storage/v1"
 	ts "forge.local/contracts/taskservice/v1"
 	"forge.local/taskpg"
 	"forge.local/taskpg/pgtest"
@@ -178,7 +180,7 @@ func TestWorkspaceHTTP(t *testing.T) {
 				cfg.Blobs, err = blobhttp.New(srv.URL, "private", "sb_secret_fixture")
 				must(t, err)
 			}
-			s, err := New(cfg, store, store)
+			s, err := attachmentServer(t, cfg, store, store, "artifacts")
 			must(t, err)
 			p := panel(t, s)
 			c := p.get(capabilities, "TaskCapabilities")
@@ -197,7 +199,7 @@ func TestWorkspaceHTTP(t *testing.T) {
 				bucket.offline.Store(false)
 			}
 			must(t, s.Close())
-			s, err = New(cfg, store, store)
+			s, err = attachmentServer(t, cfg, store, store, "artifacts")
 			must(t, err)
 			defer s.Close()
 			p = panel(t, s)
@@ -314,7 +316,7 @@ func TestUploadLimits(t *testing.T) {
 	must(t, err)
 	cfg := baseConfig(t)
 	cfg.Blobs = localstore.Blobs{Directory: t.TempDir()}
-	s, err := New(cfg, store, store)
+	s, err := attachmentServer(t, cfg, store, store, "artifacts")
 	must(t, err)
 	defer s.Close()
 	p := panel(t, s)
@@ -328,10 +330,10 @@ func TestUploadLimits(t *testing.T) {
 	p.do("PUT", edit, "add", `"1"`, object{"version": 0, "attachment": a}, 200, "Task")
 	p.do("PUT", edit, "remove", `"1"`, object{"version": 1, "detach": a["id"]}, 200, "Task")
 	p.do("GET", file, "", "", nil, 404, "Problem")
-	_, err = s.db.Exec("UPDATE panel_uploads SET size=?", 128<<20)
+	_, err = s.db.Exec("UPDATE attachment_uploads SET size=?", 128<<20)
 	must(t, err)
 	p.upload("extra", "extra.txt", "test", "", 413)
-	_, err = s.db.Exec("UPDATE panel_uploads SET started=?", time.Now().Add(-25*time.Hour).Unix())
+	_, err = s.db.Exec("UPDATE attachment_uploads SET started=?", time.Now().Add(-25*time.Hour).Unix())
 	must(t, err)
 	p.do("PUT", edit, "expired", `"1"`, object{"version": 2, "attachment": a}, 410, "Problem")
 	p.upload("extra", "extra.txt", "test", "", 200)
@@ -417,7 +419,7 @@ func checkAtomicTask(t *testing.T, p panelClient, server *Server, bucket *bucket
 	bucket.offline.Store(true)
 	replay()
 	bucket.offline.Store(false)
-	_, err := server.db.Exec("UPDATE panel_uploads SET started=?", time.Now().Add(-25*time.Hour).Unix())
+	_, err := server.db.Exec("UPDATE attachment_uploads SET started=?", time.Now().Add(-25*time.Hour).Unix())
 	must(t, err)
 	replay()
 	p.post(path, "expired-create", body, 410, "Problem")
@@ -447,7 +449,7 @@ func TestFullTaskPermissions(t *testing.T) {
 		}
 		return restricted.Load().(string) != a.Operation && (a.Artifact == "" || restricted.Load().(string) != a.Artifact)
 	}
-	s, err := New(cfg, store, store)
+	s, err := attachmentServer(t, cfg, store, store, "artifacts")
 	must(t, err)
 	defer s.Close()
 	p := panel(t, s)
@@ -484,7 +486,7 @@ func TestAttachmentAuthority(t *testing.T) {
 	}
 	cfg := baseConfig(t)
 	cfg.Blobs = localstore.Blobs{Directory: t.TempDir()}
-	s, err := New(cfg, store, store)
+	s, err := attachmentServer(t, cfg, store, store, "artifacts")
 	must(t, err)
 	p := panel(t, s)
 	a := p.upload("file", "first.log", "first", "", 200)
@@ -493,7 +495,7 @@ func TestAttachmentAuthority(t *testing.T) {
 	must(t, s.Close())
 
 	// The editor has the original receipt, but the catalog now points at another dataset.
-	s, err = New(cfg, other, store)
+	s, err = attachmentServer(t, cfg, other, store, "artifacts")
 	must(t, err)
 	p = panel(t, s)
 	p.upload("file", "first.log", "first", "", 503)
@@ -503,7 +505,7 @@ func TestAttachmentAuthority(t *testing.T) {
 	must(t, s.Close())
 
 	cfg.Blobs = nil
-	s, err = New(cfg, store, store)
+	s, err = attachmentServer(t, cfg, store, store, "artifacts")
 	must(t, err)
 	defer s.Close()
 	p = panel(t, s)
@@ -511,4 +513,113 @@ func TestAttachmentAuthority(t *testing.T) {
 		t.Fatal("lost original receipt after restart without BlobStore")
 	}
 	p.post(tasks+"/full", "save-new", body, 501, "Problem")
+}
+
+// Simulate the confirmed gRPC state of one enrolled worker. The browser
+// suite exercises the same command with the actual daemon and mTLS.
+func attachmentServer(t *testing.T, cfg Config, catalog, editor panelStore, source string) (*Server, error) {
+	t.Helper()
+	authority, err := catalog.AuthorityID(t.Context())
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Blobs == nil && cfg.AttachmentStores == nil {
+		return New(cfg, catalog, editor)
+	}
+	cfg.AttachmentWorker = "home"
+	cfg.Workers = map[string]Enrollment{"home": {Name: "home", AuthorityID: authority, CertificateSHA256: [32]byte{1}, Capabilities: []string{"configureAttachments"}}}
+	if cfg.AttachmentStores == nil {
+		cfg.AttachmentStores = map[string]st.BlobStore{"artifacts": cfg.Blobs}
+	}
+	s, err := New(cfg, catalog, editor)
+	if err != nil {
+		return nil, err
+	}
+	err = s.update("home", func(_ *sql.Tx, w *worker) error {
+		w.ID, w.Authority, w.Control = "home", authority, true
+		w.Capabilities = []string{"configureAttachments"}
+		w.AttachmentSource = source
+		w.AttachmentRevision++
+		return nil
+	})
+	return s, err
+}
+
+func TestAttachmentSourcesSurviveRetargetAndLostReply(t *testing.T) {
+	store := workspaceFixture(t, false)
+	defer store.Close()
+	_, err := store.RegisterProject(t.Context(), ts.Write{ActorID: "owner", IdempotencyKey: "register"}, "site", "")
+	must(t, err)
+	cfg := baseConfig(t)
+	cfg.Blobs = localstore.Blobs{Directory: t.TempDir()}
+	bucket := &bucketFixture{objects: map[string][]byte{}}
+	srv := httptest.NewServer(http.HandlerFunc(bucket.serve))
+	defer srv.Close()
+	cloud, err := blobhttp.New(srv.URL, "private", "sb_secret_fixture")
+	must(t, err)
+	cfg.AttachmentStores = map[string]st.BlobStore{"artifacts": cloud, "local": cfg.Blobs}
+	var s *Server
+	reopen := func(target string) panelClient {
+		if s != nil {
+			must(t, s.Close())
+		}
+
+		s, err = attachmentServer(t, cfg, store, store, target)
+		must(t, err)
+		return panel(t, s)
+	}
+	defer func() {
+		if s != nil {
+			s.Close()
+		}
+	}()
+	p := reopen("off")
+	if p.get(capabilities, "TaskCapabilities")["attachments"] != false || p.upload("pending", "test.txt", "pending", "", 409)["code"] != "attachments_disabled" {
+		t.Fatal("disabled module allowed upload")
+	}
+	p = reopen("local")
+	old := p.upload("old", "old.txt", "before", "", 200)
+	p = reopen("artifacts")
+	bucket.offline.Store(true)
+	p.upload("pending", "test.txt", "pending", "", 503)
+	bucket.offline.Store(false)
+	p = reopen("local")
+	recovered := p.upload("pending", "test.txt", "pending", "", 200)
+	recent := p.upload("recent", "next.txt", "after", "", 200)
+	if !strings.HasPrefix(field(recovered, "id"), "upload.artifacts.") || !strings.HasPrefix(field(recent, "id"), "upload.local.") || bucket.posts.Load() != 1 {
+		t.Fatal("wrong recovery target or duplicate POST")
+	}
+	card := p.post(tasks+"/full", "mix", object{"version": 0, "fields": fields("mix"), "details": ts.Details{}, "attachments": []object{old, recovered, recent}}, 201, "Task")
+	path := func(a object) string {
+		return tasks + "/" + field(card, "taskId") + "/attachments/" + field(a, "id") + "/content"
+	}
+	read := func(a object, want string) {
+		t.Helper()
+		code, raw, e := p.call("owner", origin, "GET", path(a), "", "", nil)
+		must(t, e)
+		if code != 200 || string(raw) != want {
+			t.Fatal(code, string(raw))
+		}
+	}
+	read(old, "before")
+	read(recovered, "pending")
+	read(recent, "after")
+	p = reopen("off")
+	p.do("GET", path(recovered), "", "", nil, 409, "Problem")
+	p.do("PUT", tasks+"/"+field(card, "taskId")+"/workspace", "detach", `"1"`, object{"version": 1, "detach": recent["id"]}, 409, "Problem")
+	p = reopen("local")
+	read(recovered, "pending")
+	// Even an identical copy in the legacy store cannot mask a missing source.
+	o, e := cloud.Stat(t.Context(), "site", field(recovered, "id"))
+	must(t, e)
+	must(t, cfg.Blobs.PutIfAbsent(t.Context(), o, strings.NewReader("pending")))
+	delete(cfg.AttachmentStores, "artifacts")
+	p = reopen("local")
+	p.do("GET", path(recovered), "", "", nil, 503, "Problem")
+	p.upload("pending", "test.txt", "pending", "", 503)
+	read(old, "before")
+	read(recent, "after")
+	if bucket.posts.Load() != 1 {
+		t.Fatal("replayed upload")
+	}
 }

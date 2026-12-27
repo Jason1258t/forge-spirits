@@ -854,7 +854,12 @@ export interface components {
             paused: boolean;
             active: number;
             queued: number;
-            actions: ("pause" | "resume" | "cancelAttempt")[];
+            actions: ("pause" | "resume" | "cancelAttempt" | "configureAttachments")[];
+            attachmentModule?: {
+                /** @enum {string} */
+                source: "off" | "local" | "artifacts";
+                revision: string;
+            };
             features: string[];
         };
         Module: {
@@ -896,6 +901,8 @@ export interface components {
         TaskCapabilities: {
             workspace: boolean;
             attachments: boolean;
+            /** @enum {string} */
+            attachmentStatus?: "ready" | "disabled" | "unavailable" | "unsupported";
             fullCreate?: boolean;
         };
         /** @description Ordered feature members share a branch and policy. Only the previous feature member may satisfy the implementation milestone. Every dependsOn link still requires done. */
@@ -1147,6 +1154,13 @@ export interface components {
             metrics: components["schemas"]["Metrics"] | null;
         };
         CommandRequest: {
+            /** @enum {string} */
+            action: "configureAttachments";
+            expectedEpoch: string;
+            /** @enum {string} */
+            source: "off" | "local" | "artifacts";
+            expectedRevision: string;
+        } | {
             /** @enum {string} */
             action: "pause" | "resume";
             expectedEpoch: string;

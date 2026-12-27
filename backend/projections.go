@@ -28,6 +28,10 @@ func (q *request) summary(w worker) object {
 	actions, features := []string{}, []string{}
 	for _, c := range w.Capabilities {
 		switch c {
+		case "configureAttachments":
+			if w.ID == q.cfg.AttachmentWorker && w.Control && w.AttachmentRevision > 0 && q.allowed(Access{Operation: "submitCommand", Worker: w.ID, Action: c}) {
+				actions = append(actions, c)
+			}
 		case "pause", "resume", "cancelAttempt":
 			if w.Control && q.allowed(Access{Operation: "submitCommand", Worker: w.ID, Action: c}) {
 				actions = append(actions, c)
@@ -36,8 +40,12 @@ func (q *request) summary(w worker) object {
 			features = append(features, c)
 		}
 	}
-	return object{"workerId": w.ID, "epoch": w.Epoch, "revision": decimal(w.Revision), "observedAt": w.Observed, "name": q.cfg.Workers[w.ID].Name,
+	out := object{"workerId": w.ID, "epoch": w.Epoch, "revision": decimal(w.Revision), "observedAt": w.Observed, "name": q.cfg.Workers[w.ID].Name,
 		"active": w.Active, "queued": w.Queued, "paused": w.Paused, "controlOnline": w.Control, "eventsOnline": w.Events, "actions": actions, "features": features}
+	if w.ID == q.cfg.AttachmentWorker && w.AttachmentRevision > 0 && slices.Contains(w.Capabilities, "configureAttachments") {
+		out["attachmentModule"] = object{"source": w.AttachmentSource, "revision": decimal(w.AttachmentRevision)}
+	}
+	return out
 }
 func (q *request) projectionPage() (object, error) {
 	attempts := q.Operation == "listTaskAttempts"

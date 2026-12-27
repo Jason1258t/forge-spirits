@@ -11,6 +11,7 @@ require (
 
 require (
 	forge.local/analytics v0.0.0 // indirect
+	forge.local/attachments v0.0.0
 	forge.local/blobhttp v0.0.0-00010101000000-000000000000 // indirect
 	forge.local/gateway v0.0.0 // indirect
 	github.com/coder/websocket v1.8.17 // indirect
@@ -55,3 +56,5 @@ replace forge.local/gateway => ../gateway
 replace forge.local/analytics => ../analytics
 
 replace forge.local/exchange => ../exchange
+
+replace forge.local/attachments => ../attachments

@@ -48,7 +48,8 @@ export function useCapabilities(project: string) {
         throw e
       }
     },
-    staleTime: 30000,
+    staleTime: 0,
+    refetchInterval: 15000,
   })
 }
 export const number = (t: Task) => (t.workspace?.number ? '#' + t.workspace.number : t.taskId)

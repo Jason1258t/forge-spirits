@@ -29,7 +29,9 @@ type command struct {
 
 func (c command) frame(actor string) *pb.BackendFrame {
 	cmd := &pb.Command{ActorId: actor, CommandId: c.ID, ExpectedEpoch: field(c.Request, "expectedEpoch"), ExpiresAt: timestamppb.New(c.Expires)}
-	if c.Request["action"] == "cancelAttempt" {
+	if c.Request["action"] == "configureAttachments" {
+		cmd.Action = &pb.Command_ConfigureAttachments{ConfigureAttachments: &pb.ConfigureAttachments{Source: field(c.Request, "source"), ExpectedRevision: number(field(c.Request, "expectedRevision"))}}
+	} else if c.Request["action"] == "cancelAttempt" {
 		cmd.Action = &pb.Command_CancelAttempt{CancelAttempt: &pb.CancelAttempt{AttemptId: field(c.Request, "attemptId")}}
 	} else {
 		cmd.Action = &pb.Command_SetPaused{SetPaused: &pb.SetPaused{Paused: c.Request["action"] == "pause"}}
@@ -75,7 +77,7 @@ func (q *request) command() (any, error) {
 	}
 	// Check the authority outside the write transaction.
 	var authority string
-	if q.Attempt != "" {
+	if q.Attempt != "" || q.Action == "configureAttachments" {
 		var err error
 		authority, err = q.catalog.AuthorityID(q)
 		if err != nil || authority == "" {
@@ -110,6 +112,17 @@ func (q *request) command() (any, error) {
 		}
 		if !slices.Contains(w.Capabilities, q.Action) {
 			return denied
+		}
+		if q.Action == "configureAttachments" {
+			if w.ID != q.cfg.AttachmentWorker || w.Authority != authority || q.cfg.Workers[w.ID].AuthorityID != authority || !q.allowed(Access{Operation: "getSnapshot", Worker: w.ID}) {
+				return denied
+			}
+			if w.AttachmentRevision == 0 || decimal(w.AttachmentRevision) != field(q.body, "expectedRevision") {
+				return ts.ErrConflict
+			}
+			if field(q.body, "source") != "off" && q.cfg.AttachmentStores[field(q.body, "source")] == nil {
+				return unsupportedWorkspace
+			}
 		}
 		if q.Attempt != "" {
 			if w.Authority != authority || q.cfg.Workers[w.ID].AuthorityID != authority {
@@ -172,6 +185,11 @@ func recordStatus(tx *sql.Tx, w *worker, r *pb.CommandStatus) error {
 	}
 	if !c.unresolved() {
 		return nil
+	}
+	if r.Phase == pb.Phase_PHASE_APPLIED && c.Request["action"] == "configureAttachments" {
+		if r.ResultingState.AttachmentSource != field(c.Request, "source") || r.ResultingState.AttachmentRevision != number(field(c.Request, "expectedRevision"))+1 {
+			return badFrame
+		}
 	}
 	c.Status = strings.ToLower(strings.TrimPrefix(r.Phase.String(), "PHASE_"))
 	c.Updated = time.Now().UTC()

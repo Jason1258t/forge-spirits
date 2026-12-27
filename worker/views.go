@@ -211,12 +211,24 @@ func readHistory[T any](ctx context.Context, w *Worker, op, id string, read func
 	return zero, t.ErrConflict
 }
 
+// Caller holds w.mu. The checkpoint, not a YAML entry, owns this deployment.
+func (w *Worker) modules() []config.Module {
+	modules := w.cfg.Registry()
+	if a := w.durable.Attachments; a.Revision > 0 && a.Source != "off" {
+		modules = append(modules, config.Module{ID: "attachments", Name: a.Source, Version: "1", Health: "ready", Detail: "Private attachments"})
+	}
+	return modules
+}
+
 // Snapshot returns only contract projections. It never includes tasks, private
 // harness references, paths, command parameters or grant material.
 func (w *Worker) Snapshot(ctx context.Context) ([]Frame, error) {
 	return readHistory(ctx, w, "snapshot", "", func(refs []historyRef) ([]Frame, error) {
 		var frames []Frame
-		for _, m := range w.cfg.Registry() {
+		w.mu.Lock()
+		modules := w.modules()
+		w.mu.Unlock()
+		for _, m := range modules {
 			frames = append(frames, Frame{"module.upsert", m})
 		}
 		for _, a := range refs {
@@ -335,7 +347,7 @@ func (w *Worker) Local(ctx context.Context, q Request) (any, error) {
 	case "status":
 		return w.stateView(), nil
 	case "module list":
-		return w.cfg.Registry(), nil
+		return w.modules(), nil
 	case "project init":
 		reg, ok := svc.(interface {
 			RegisterProject(context.Context, t.Write, string, string) (t.Project, error)

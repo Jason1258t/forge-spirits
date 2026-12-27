@@ -8,7 +8,11 @@ type Request = S['CommandRequest']
 const last = (worker: string) => 'forge:' + mode + '/workers/' + worker + '/commands'
 const pending = (worker: string) => last(worker) + '/'
 export const target = (request: Request) =>
-  request.action === 'cancelAttempt' ? 'cancel/' + request.attemptId : 'queue'
+  request.action === 'configureAttachments'
+    ? 'attachments'
+    : request.action === 'cancelAttempt'
+      ? 'cancel/' + request.attemptId
+      : 'queue'
 export const unresolved = (state?: Command['status']) =>
   !state || ['pending', 'accepted', 'unknown'].includes(state)
 
@@ -34,18 +38,30 @@ export function rememberCommand(worker: string, c: Command, expected: Request | 
     !validId(req?.expectedEpoch) ||
     (req.action === 'cancelAttempt'
       ? !validId(req.attemptId)
-      : !['pause', 'resume'].includes(req.action)) ||
+      : req.action === 'configureAttachments'
+        ? !['off', 'local', 'artifacts'].includes(req.source) ||
+          !/^[1-9][0-9]{0,19}$/.test(req.expectedRevision)
+        : !['pause', 'resume'].includes(req.action)) ||
     !['pending', 'accepted', 'unknown', 'applied', 'failed', 'expired', 'rejected'].includes(c.status) ||
     (typeof expected === 'string'
       ? c.commandId !== expected
       : req.expectedEpoch !== expected.expectedEpoch ||
         req.action !== expected.action ||
-        target(req) !== target(expected))
+        target(req) !== target(expected) ||
+        (req.action === 'configureAttachments' &&
+          (expected.action !== 'configureAttachments' ||
+            req.source !== expected.source ||
+            req.expectedRevision !== expected.expectedRevision)))
   )
     throw new Error('Ответ не соответствует команде')
   const slot = pending(worker) + c.commandId
   const previous = localStorage.getItem(slot)
-  const identity = [target(req), req.action, req.expectedEpoch].join(':')
+  const identity = [
+    target(req),
+    req.action,
+    req.expectedEpoch,
+    ...(req.action === 'configureAttachments' ? [req.source, req.expectedRevision] : []),
+  ].join(':')
   if (previous && previous !== identity) throw new Error('Изменилась цель команды')
   if (unresolved(c.status)) localStorage.setItem(slot, identity)
   else localStorage.removeItem(slot)

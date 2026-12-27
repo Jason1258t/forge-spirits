@@ -43,7 +43,22 @@ func (q *request) tasks() (any, error) {
 		_, ok := q.editor.(ts.WorkspaceEditor)
 		_, full := q.editor.(ts.FullCreator)
 		_, files := q.editor.(attachmentEditor)
-		return object{"workspace": ok, "attachments": files && q.cfg.Blobs != nil, "fullCreate": full && ok}, nil
+		status := "unsupported"
+		if files && q.files != nil {
+			authority, e := q.uploadAuthority(q.editor.(attachmentEditor))
+			if e == nil {
+				_, _, e = q.attachmentScope(authority)
+			}
+			switch {
+			case e == nil:
+				status = "ready"
+			case errors.Is(e, problem{409, "attachments_disabled"}):
+				status = "disabled"
+			case !errors.Is(e, unsupportedWorkspace):
+				status = "unavailable"
+			}
+		}
+		return object{"workspace": ok, "attachments": status == "ready", "attachmentStatus": status, "fullCreate": full && ok}, nil
 	case "createFullTask":
 		creator, ok := q.editor.(ts.FullCreator)
 		if !ok {
@@ -230,7 +245,7 @@ func (q *request) prepareFiles(w ts.Write, k ts.Key, edit ts.Edit) (*ts.Task, er
 		}
 		seen[a.ID] = true
 	}
-	if len(files) == 0 {
+	if len(files) == 0 && len(detach) == 0 && (edit.Note == nil || edit.Note.AttachmentID == "") {
 		return nil, nil
 	}
 	editor, ok := q.editor.(attachmentEditor)
@@ -248,6 +263,9 @@ func (q *request) prepareFiles(w ts.Write, k ts.Key, edit ts.Edit) (*ts.Task, er
 		return &receipt, nil
 	}
 	if !errors.Is(err, ts.ErrNotFound) {
+		return nil, err
+	}
+	if _, _, err = q.attachmentScope(authority); err != nil {
 		return nil, err
 	}
 	for _, a := range files {

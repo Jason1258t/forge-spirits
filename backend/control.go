@@ -36,12 +36,16 @@ func (l *link) revoke() {
 	}
 }
 
-func validState(st *pb.State) bool { return st != nil && st.Revision > 0 && st.ObservedAt.IsValid() }
+func validState(st *pb.State) bool {
+	return st != nil && st.Revision > 0 && st.ObservedAt.IsValid() &&
+		((st.AttachmentRevision == 0 && st.AttachmentSource == "") || st.AttachmentRevision > 0 && (st.AttachmentSource == "off" || st.AttachmentSource == "local" || st.AttachmentSource == "artifacts"))
+}
 func (w *worker) apply(st *pb.State) {
 	if st.Revision <= w.Revision {
 		return
 	}
 	w.Revision = st.Revision
+	w.AttachmentSource, w.AttachmentRevision = st.AttachmentSource, st.AttachmentRevision
 	w.Paused = st.Paused
 	w.Active = st.Active
 	w.Queued = st.Queued

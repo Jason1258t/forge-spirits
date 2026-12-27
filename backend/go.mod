@@ -28,6 +28,7 @@ require (
 )
 
 require (
+	forge.local/attachments v0.0.0
 	forge.local/taskpg v0.0.0
 	forge.local/worker v0.0.0
 	github.com/dustin/go-humanize v1.0.1 // indirect
@@ -53,3 +54,5 @@ replace forge.local/worker => ../worker
 replace forge.local/blobhttp => ../blobhttp
 
 replace forge.local/analytics => ../analytics
+
+replace forge.local/attachments => ../attachments

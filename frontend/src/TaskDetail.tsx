@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { api } from './api'
 import { ErrorBox, phases, states } from './ui'
-import { FileRow, Upload } from './TaskFiles'
+import { AttachmentUnavailable, FileRow, Upload } from './TaskFiles'
 import { TaskText } from './TaskText'
 import { useRefresh } from './TaskEditor'
 import {
@@ -367,7 +367,7 @@ function Records({ t, attachments }: { t: Task; attachments: boolean }) {
                 <FileRow file={file} remove={() => attach(undefined)} />
               ) : (
                 <>
-                  {!!w?.attachments?.length && (
+                  {attachments && !!w?.attachments?.length && (
                     <label>
                       Материал
                       <select
@@ -388,7 +388,12 @@ function Records({ t, attachments }: { t: Task; attachments: boolean }) {
                   )}
                 </>
               )}
-              <button className={s.primary} disabled={uploading || !note.text.trim()}>
+              <button
+                className={s.primary}
+                disabled={
+                  uploading || !note.text.trim() || (!attachments && !!(file || note.attachmentId))
+                }
+              >
                 Записать в журнал
               </button>
             </fieldset>
@@ -424,7 +429,7 @@ function Records({ t, attachments }: { t: Task; attachments: boolean }) {
                 </small>
               )}
               {n.evidence && <code>{n.evidence}</code>}
-              {ref && <FileRow file={ref} task={t} />}
+              {ref && <FileRow file={ref} task={attachments ? t : undefined} />}
             </div>
           )
         })}
@@ -596,7 +601,9 @@ export function About({ t, items, open, a }: Props & { a?: Attempt }) {
       {w?.attachments?.map((file) => (
         <FileRow file={file} key={file.id} task={cap.data?.attachments ? t : undefined} />
       ))}
-      {cap.data?.workspace && !cap.data.attachments && <small>Хранилище вложений не подключено.</small>}
+      {cap.data?.workspace && !cap.data.attachments && (
+        <AttachmentUnavailable status={cap.data?.attachmentStatus} />
+      )}
       <h3>Зависимости и связи</h3>
       {links.map((m) => (
         <button className={s.outline} key={m.taskId} onClick={() => open(m.taskId)}>

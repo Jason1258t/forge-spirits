@@ -82,7 +82,8 @@ func (p panelClient) call(actor, site, method, path, key, tag string, body objec
 	if tag != "" {
 		req.Header.Set("If-Match", tag)
 	}
-	resp, err := (&http.Client{Timeout: 4 * time.Second}).Do(req)
+	// Allow the 10s TaskService operation deadline to report its own result on cold CI hosts.
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
 		return 0, nil, err
 	}

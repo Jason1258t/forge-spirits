@@ -234,3 +234,42 @@ func TestDemoRevokedAtRestart(t *testing.T) {
 		})
 	}
 }
+
+func TestAttachmentDeploymentReceipt(t *testing.T) {
+	cfg := demoFixture(t, t.TempDir())
+	cfg.Worker.InitiallyPaused = true
+	open := func() *Worker { w, e := Open(t.Context(), cfg, Ports{}); must(t, e); return w }
+	w := open()
+	initial := w.Status()
+	apply := func(c Command, allowed bool, phase string) {
+		t.Helper()
+		r, e := w.Apply(c, allowed, nil)
+		must(t, e)
+		if r.Phase != phase || !w.Status().Paused {
+			t.Fatal(r, w.Status())
+		}
+	}
+	c := Command{ID: "deploy", Actor: "ops", Epoch: initial.Epoch, Action: "configureAttachments", Source: "local", ExpectedRevision: 1}
+	bad := c
+	bad.ID = "denied"
+	apply(bad, false, "rejected")
+	bad.ID, bad.Source = "bad", "/tmp"
+	apply(bad, true, "rejected")
+	apply(c, true, "applied")
+	w.Close()
+	w = open()
+	defer w.Close()
+	if w.Status().Attachments != (AttachmentModule{"local", 2}) || w.Lookup(c.ID).Phase != "applied" {
+		t.Fatal(w.Status())
+	}
+	apply(c, true, "applied")
+	c.ID = "late"
+	apply(c, true, "rejected")
+	c.ID, c.Epoch = "stale", w.Status().Epoch
+	apply(c, true, "rejected")
+	c.ID, c.ExpectedRevision, c.Source = "disable", 2, "off"
+	apply(c, true, "applied")
+	if w.Status().Attachments != (AttachmentModule{"off", 3}) {
+		t.Fatal(w.Status())
+	}
+}

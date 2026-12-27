@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"forge.local/attachments"
 	pb "forge.local/backend/internal/control"
 	storage "forge.local/contracts/storage/v1"
 	ts "forge.local/contracts/taskservice/v1"
@@ -39,11 +40,15 @@ type Config struct {
 	Allow            func(actor string, access Access) bool
 	Workers          map[string]Enrollment
 	Blobs            storage.BlobStore
+	// Shared profile: exactly one enrolled worker owns the attachment module.
+	AttachmentWorker string
+	AttachmentStores map[string]storage.BlobStore
 	HeartbeatSeconds uint32
 }
 type Server struct {
 	pb.UnimplementedWorkerControlServer
 	cfg     Config
+	files   *attachments.Service
 	catalog ts.Catalog
 	editor  ts.Editor
 	db      *sql.DB
@@ -80,6 +85,17 @@ func New(cfg Config, catalog ts.Catalog, editor ts.Editor) (*Server, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Server{cfg: cfg, db: db, catalog: catalog, editor: editor, links: make(map[string]*link)}
+	if cfg.AttachmentWorker != "" {
+		if _, ok := cfg.Workers[cfg.AttachmentWorker]; !ok {
+			db.Close()
+			return nil, errors.New("attachment worker is not enrolled")
+		}
+		s.files, err = attachments.New(db, cfg.AttachmentStores)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
 	s.sockets = make(map[*http.Request]context.CancelFunc)
 	if err = s.init(); err != nil {
 		db.Close()
@@ -169,11 +185,6 @@ func (s *Server) init() error {
   authority TEXT NOT NULL, project TEXT NOT NULL, revision INTEGER NOT NULL,
   archived INTEGER NOT NULL, actor TEXT NOT NULL, intent TEXT NOT NULL,
   PRIMARY KEY(authority,project,revision), UNIQUE(authority,actor,intent));
- CREATE TABLE IF NOT EXISTS panel_uploads(
-  authority TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL, intent TEXT NOT NULL,
-  artifact TEXT PRIMARY KEY, fingerprint BLOB NOT NULL, size INTEGER NOT NULL, started INTEGER NOT NULL,
-  UNIQUE(authority,actor,intent));
- CREATE INDEX IF NOT EXISTS upload_quota ON panel_uploads(authority,project,started);
  CREATE TABLE IF NOT EXISTS cursors(id TEXT PRIMARY KEY, scope TEXT, value TEXT, expires INTEGER, UNIQUE(scope,value));
  CREATE INDEX IF NOT EXISTS cursor_expiry ON cursors(expires);
  `)
@@ -203,6 +214,8 @@ type event struct {
 	Line                                 object
 }
 type worker struct {
+	AttachmentSource        string
+	AttachmentRevision      uint64
 	ID, Epoch, Authority    string
 	Revision, Seq, Position uint64
 	Active, Queued          uint32

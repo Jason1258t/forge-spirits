@@ -500,14 +500,16 @@ func (x *Heartbeat) GetRevision() uint64 {
 }
 
 type State struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Revision      uint64                 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"` // positive, monotonic within epoch
-	Paused        bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`
-	Active        uint32                 `protobuf:"varint,3,opt,name=active,proto3" json:"active,omitempty"`
-	Queued        uint32                 `protobuf:"varint,4,opt,name=queued,proto3" json:"queued,omitempty"`
-	ObservedAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Revision           uint64                 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"` // positive, monotonic within epoch
+	Paused             bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`
+	Active             uint32                 `protobuf:"varint,3,opt,name=active,proto3" json:"active,omitempty"`
+	Queued             uint32                 `protobuf:"varint,4,opt,name=queued,proto3" json:"queued,omitempty"`
+	ObservedAt         *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
+	AttachmentSource   string                 `protobuf:"bytes,6,opt,name=attachment_source,json=attachmentSource,proto3" json:"attachment_source,omitempty"`        // off, local, artifacts
+	AttachmentRevision uint64                 `protobuf:"varint,7,opt,name=attachment_revision,json=attachmentRevision,proto3" json:"attachment_revision,omitempty"` // zero on older workers
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *State) Reset() {
@@ -575,6 +577,20 @@ func (x *State) GetObservedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *State) GetAttachmentSource() string {
+	if x != nil {
+		return x.AttachmentSource
+	}
+	return ""
+}
+
+func (x *State) GetAttachmentRevision() uint64 {
+	if x != nil {
+		return x.AttachmentRevision
+	}
+	return 0
+}
+
 type RequestState struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -621,6 +637,7 @@ type Command struct {
 	//
 	//	*Command_SetPaused
 	//	*Command_CancelAttempt
+	//	*Command_ConfigureAttachments
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -709,6 +726,15 @@ func (x *Command) GetCancelAttempt() *CancelAttempt {
 	return nil
 }
 
+func (x *Command) GetConfigureAttachments() *ConfigureAttachments {
+	if x != nil {
+		if x, ok := x.Action.(*Command_ConfigureAttachments); ok {
+			return x.ConfigureAttachments
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -721,9 +747,67 @@ type Command_CancelAttempt struct {
 	CancelAttempt *CancelAttempt `protobuf:"bytes,6,opt,name=cancel_attempt,json=cancelAttempt,proto3,oneof"`
 }
 
+type Command_ConfigureAttachments struct {
+	ConfigureAttachments *ConfigureAttachments `protobuf:"bytes,7,opt,name=configure_attachments,json=configureAttachments,proto3,oneof"`
+}
+
 func (*Command_SetPaused) isCommand_Action() {}
 
 func (*Command_CancelAttempt) isCommand_Action() {}
+
+func (*Command_ConfigureAttachments) isCommand_Action() {}
+
+type ConfigureAttachments struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Source           string                 `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	ExpectedRevision uint64                 `protobuf:"varint,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ConfigureAttachments) Reset() {
+	*x = ConfigureAttachments{}
+	mi := &file_worker_v1_control_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigureAttachments) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigureAttachments) ProtoMessage() {}
+
+func (x *ConfigureAttachments) ProtoReflect() protoreflect.Message {
+	mi := &file_worker_v1_control_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigureAttachments.ProtoReflect.Descriptor instead.
+func (*ConfigureAttachments) Descriptor() ([]byte, []int) {
+	return file_worker_v1_control_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ConfigureAttachments) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *ConfigureAttachments) GetExpectedRevision() uint64 {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return 0
+}
 
 type SetPaused struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -734,7 +818,7 @@ type SetPaused struct {
 
 func (x *SetPaused) Reset() {
 	*x = SetPaused{}
-	mi := &file_worker_v1_control_proto_msgTypes[8]
+	mi := &file_worker_v1_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +830,7 @@ func (x *SetPaused) String() string {
 func (*SetPaused) ProtoMessage() {}
 
 func (x *SetPaused) ProtoReflect() protoreflect.Message {
-	mi := &file_worker_v1_control_proto_msgTypes[8]
+	mi := &file_worker_v1_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +843,7 @@ func (x *SetPaused) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPaused.ProtoReflect.Descriptor instead.
 func (*SetPaused) Descriptor() ([]byte, []int) {
-	return file_worker_v1_control_proto_rawDescGZIP(), []int{8}
+	return file_worker_v1_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SetPaused) GetPaused() bool {
@@ -778,7 +862,7 @@ type CancelAttempt struct {
 
 func (x *CancelAttempt) Reset() {
 	*x = CancelAttempt{}
-	mi := &file_worker_v1_control_proto_msgTypes[9]
+	mi := &file_worker_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -790,7 +874,7 @@ func (x *CancelAttempt) String() string {
 func (*CancelAttempt) ProtoMessage() {}
 
 func (x *CancelAttempt) ProtoReflect() protoreflect.Message {
-	mi := &file_worker_v1_control_proto_msgTypes[9]
+	mi := &file_worker_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -803,7 +887,7 @@ func (x *CancelAttempt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelAttempt.ProtoReflect.Descriptor instead.
 func (*CancelAttempt) Descriptor() ([]byte, []int) {
-	return file_worker_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_worker_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CancelAttempt) GetAttemptId() string {
@@ -823,7 +907,7 @@ type Lookup struct {
 
 func (x *Lookup) Reset() {
 	*x = Lookup{}
-	mi := &file_worker_v1_control_proto_msgTypes[10]
+	mi := &file_worker_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -835,7 +919,7 @@ func (x *Lookup) String() string {
 func (*Lookup) ProtoMessage() {}
 
 func (x *Lookup) ProtoReflect() protoreflect.Message {
-	mi := &file_worker_v1_control_proto_msgTypes[10]
+	mi := &file_worker_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -848,7 +932,7 @@ func (x *Lookup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Lookup.ProtoReflect.Descriptor instead.
 func (*Lookup) Descriptor() ([]byte, []int) {
-	return file_worker_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_worker_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Lookup) GetCommandId() string {
@@ -872,7 +956,7 @@ type CommandStatus struct {
 
 func (x *CommandStatus) Reset() {
 	*x = CommandStatus{}
-	mi := &file_worker_v1_control_proto_msgTypes[11]
+	mi := &file_worker_v1_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -884,7 +968,7 @@ func (x *CommandStatus) String() string {
 func (*CommandStatus) ProtoMessage() {}
 
 func (x *CommandStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_worker_v1_control_proto_msgTypes[11]
+	mi := &file_worker_v1_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -897,7 +981,7 @@ func (x *CommandStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandStatus.ProtoReflect.Descriptor instead.
 func (*CommandStatus) Descriptor() ([]byte, []int) {
-	return file_worker_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_worker_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CommandStatus) GetCommandId() string {
@@ -971,15 +1055,17 @@ const file_worker_v1_control_proto_rawDesc = "" +
 	"\x11heartbeat_seconds\x18\x02 \x01(\rR\x10heartbeatSeconds\x121\n" +
 	"\x14enabled_capabilities\x18\x03 \x03(\tR\x13enabledCapabilities\"'\n" +
 	"\tHeartbeat\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\x04R\brevision\"\xa8\x01\n" +
+	"\brevision\x18\x01 \x01(\x04R\brevision\"\x86\x02\n" +
 	"\x05State\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x16\n" +
 	"\x06paused\x18\x02 \x01(\bR\x06paused\x12\x16\n" +
 	"\x06active\x18\x03 \x01(\rR\x06active\x12\x16\n" +
 	"\x06queued\x18\x04 \x01(\rR\x06queued\x12;\n" +
 	"\vobserved_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"observedAt\"\x0e\n" +
-	"\fRequestState\"\xb5\x02\n" +
+	"observedAt\x12+\n" +
+	"\x11attachment_source\x18\x06 \x01(\tR\x10attachmentSource\x12/\n" +
+	"\x13attachment_revision\x18\a \x01(\x04R\x12attachmentRevision\"\x0e\n" +
+	"\fRequestState\"\x93\x03\n" +
 	"\aCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12%\n" +
@@ -989,8 +1075,12 @@ const file_worker_v1_control_proto_rawDesc = "" +
 	"\bactor_id\x18\x04 \x01(\tR\aactorId\x12;\n" +
 	"\n" +
 	"set_paused\x18\x05 \x01(\v2\x1a.forge.worker.v1.SetPausedH\x00R\tsetPaused\x12G\n" +
-	"\x0ecancel_attempt\x18\x06 \x01(\v2\x1e.forge.worker.v1.CancelAttemptH\x00R\rcancelAttemptB\b\n" +
-	"\x06action\"#\n" +
+	"\x0ecancel_attempt\x18\x06 \x01(\v2\x1e.forge.worker.v1.CancelAttemptH\x00R\rcancelAttempt\x12\\\n" +
+	"\x15configure_attachments\x18\a \x01(\v2%.forge.worker.v1.ConfigureAttachmentsH\x00R\x14configureAttachmentsB\b\n" +
+	"\x06action\"[\n" +
+	"\x14ConfigureAttachments\x12\x16\n" +
+	"\x06source\x18\x01 \x01(\tR\x06source\x12+\n" +
+	"\x11expected_revision\x18\x02 \x01(\x04R\x10expectedRevision\"#\n" +
 	"\tSetPaused\x12\x16\n" +
 	"\x06paused\x18\x01 \x01(\bR\x06paused\".\n" +
 	"\rCancelAttempt\x12\x1d\n" +
@@ -1033,7 +1123,7 @@ func file_worker_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_worker_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_worker_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_worker_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_worker_v1_control_proto_goTypes = []any{
 	(Phase)(0),                    // 0: forge.worker.v1.Phase
 	(*WorkerFrame)(nil),           // 1: forge.worker.v1.WorkerFrame
@@ -1044,36 +1134,38 @@ var file_worker_v1_control_proto_goTypes = []any{
 	(*State)(nil),                 // 6: forge.worker.v1.State
 	(*RequestState)(nil),          // 7: forge.worker.v1.RequestState
 	(*Command)(nil),               // 8: forge.worker.v1.Command
-	(*SetPaused)(nil),             // 9: forge.worker.v1.SetPaused
-	(*CancelAttempt)(nil),         // 10: forge.worker.v1.CancelAttempt
-	(*Lookup)(nil),                // 11: forge.worker.v1.Lookup
-	(*CommandStatus)(nil),         // 12: forge.worker.v1.CommandStatus
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*ConfigureAttachments)(nil),  // 9: forge.worker.v1.ConfigureAttachments
+	(*SetPaused)(nil),             // 10: forge.worker.v1.SetPaused
+	(*CancelAttempt)(nil),         // 11: forge.worker.v1.CancelAttempt
+	(*Lookup)(nil),                // 12: forge.worker.v1.Lookup
+	(*CommandStatus)(nil),         // 13: forge.worker.v1.CommandStatus
+	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
 }
 var file_worker_v1_control_proto_depIdxs = []int32{
 	3,  // 0: forge.worker.v1.WorkerFrame.hello:type_name -> forge.worker.v1.Hello
-	12, // 1: forge.worker.v1.WorkerFrame.status:type_name -> forge.worker.v1.CommandStatus
+	13, // 1: forge.worker.v1.WorkerFrame.status:type_name -> forge.worker.v1.CommandStatus
 	6,  // 2: forge.worker.v1.WorkerFrame.state:type_name -> forge.worker.v1.State
 	5,  // 3: forge.worker.v1.WorkerFrame.heartbeat:type_name -> forge.worker.v1.Heartbeat
 	4,  // 4: forge.worker.v1.BackendFrame.welcome:type_name -> forge.worker.v1.Welcome
 	8,  // 5: forge.worker.v1.BackendFrame.command:type_name -> forge.worker.v1.Command
-	11, // 6: forge.worker.v1.BackendFrame.lookup:type_name -> forge.worker.v1.Lookup
+	12, // 6: forge.worker.v1.BackendFrame.lookup:type_name -> forge.worker.v1.Lookup
 	7,  // 7: forge.worker.v1.BackendFrame.request_state:type_name -> forge.worker.v1.RequestState
 	6,  // 8: forge.worker.v1.Hello.initial:type_name -> forge.worker.v1.State
-	13, // 9: forge.worker.v1.State.observed_at:type_name -> google.protobuf.Timestamp
-	13, // 10: forge.worker.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
-	9,  // 11: forge.worker.v1.Command.set_paused:type_name -> forge.worker.v1.SetPaused
-	10, // 12: forge.worker.v1.Command.cancel_attempt:type_name -> forge.worker.v1.CancelAttempt
-	0,  // 13: forge.worker.v1.CommandStatus.phase:type_name -> forge.worker.v1.Phase
-	6,  // 14: forge.worker.v1.CommandStatus.resulting_state:type_name -> forge.worker.v1.State
-	13, // 15: forge.worker.v1.CommandStatus.recorded_at:type_name -> google.protobuf.Timestamp
-	1,  // 16: forge.worker.v1.WorkerControl.Connect:input_type -> forge.worker.v1.WorkerFrame
-	2,  // 17: forge.worker.v1.WorkerControl.Connect:output_type -> forge.worker.v1.BackendFrame
-	17, // [17:18] is the sub-list for method output_type
-	16, // [16:17] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	14, // 9: forge.worker.v1.State.observed_at:type_name -> google.protobuf.Timestamp
+	14, // 10: forge.worker.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
+	10, // 11: forge.worker.v1.Command.set_paused:type_name -> forge.worker.v1.SetPaused
+	11, // 12: forge.worker.v1.Command.cancel_attempt:type_name -> forge.worker.v1.CancelAttempt
+	9,  // 13: forge.worker.v1.Command.configure_attachments:type_name -> forge.worker.v1.ConfigureAttachments
+	0,  // 14: forge.worker.v1.CommandStatus.phase:type_name -> forge.worker.v1.Phase
+	6,  // 15: forge.worker.v1.CommandStatus.resulting_state:type_name -> forge.worker.v1.State
+	14, // 16: forge.worker.v1.CommandStatus.recorded_at:type_name -> google.protobuf.Timestamp
+	1,  // 17: forge.worker.v1.WorkerControl.Connect:input_type -> forge.worker.v1.WorkerFrame
+	2,  // 18: forge.worker.v1.WorkerControl.Connect:output_type -> forge.worker.v1.BackendFrame
+	18, // [18:19] is the sub-list for method output_type
+	17, // [17:18] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_worker_v1_control_proto_init() }
@@ -1096,6 +1188,7 @@ func file_worker_v1_control_proto_init() {
 	file_worker_v1_control_proto_msgTypes[7].OneofWrappers = []any{
 		(*Command_SetPaused)(nil),
 		(*Command_CancelAttempt)(nil),
+		(*Command_ConfigureAttachments)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1103,7 +1196,7 @@ func file_worker_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_worker_v1_control_proto_rawDesc), len(file_worker_v1_control_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

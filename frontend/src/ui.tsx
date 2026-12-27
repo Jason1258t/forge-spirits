@@ -86,6 +86,7 @@ export const clock = (date: string) => new Date(date).toLocaleTimeString('ru-RU'
 export function ErrorBox({ error, retry }: { error: Error; retry?: () => void }) {
   const code = error instanceof Problem ? error.code : ''
   const messages: Record<string, string> = {
+    attachments_disabled: 'Модуль вложений отключён. Разверните его в разделе «Исполнители».',
     upload_expired: 'Срок привязки файла истёк. Загрузите файл заново.',
     project_upload_quota: 'За 24 часа можно загрузить до 512 файлов и 128 МиБ на проект.',
     unsupported: 'Возможность не подключена',
@@ -103,9 +104,14 @@ export function ErrorBox({ error, retry }: { error: Error; retry?: () => void })
   }
   const msg =
     (code === 'invalid_dependency' && !error.message.startsWith('Цикл ожидания ')) ||
-    ['upload_expired', 'project_upload_quota', 'unsupported', 'forbidden', 'unauthenticated'].includes(
-      code,
-    ) ||
+    [
+      'attachments_disabled',
+      'upload_expired',
+      'project_upload_quota',
+      'unsupported',
+      'forbidden',
+      'unauthenticated',
+    ].includes(code) ||
     error.message === code
       ? (messages[code] ?? error.message)
       : error.message

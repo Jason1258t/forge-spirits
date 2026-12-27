@@ -21,7 +21,7 @@ import (
 const timeout = 5 * time.Second
 
 var identifier = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-var capabilities = []string{"pause", "resume", "cancelAttempt", "sessions"}
+var capabilities = []string{"pause", "resume", "cancelAttempt", "sessions", "configureAttachments"}
 
 type bridge struct {
 	w            *fs.Worker
@@ -61,7 +61,7 @@ func reconnect(ctx context.Context, run func(context.Context)) {
 	}
 }
 func state(s fs.State) *pb.State {
-	return &pb.State{Revision: s.Revision, Active: uint32(s.Active), Queued: uint32(s.Queued), Paused: s.Paused, ObservedAt: timestamppb.Now()}
+	return &pb.State{Revision: s.Revision, AttachmentSource: s.Attachments.Source, AttachmentRevision: s.Attachments.Revision, Active: uint32(s.Active), Queued: uint32(s.Queued), Paused: s.Paused, ObservedAt: timestamppb.Now()}
 }
 func (b *bridge) connect(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
@@ -79,7 +79,7 @@ func (b *bridge) connect(parent context.Context) {
 	}
 	id, epoch, authority := b.w.Identity()
 	initial := state(b.w.Status())
-	hello := &pb.Hello{WorkerId: id, Epoch: epoch, Version: "1.0.0-demo", Capabilities: capabilities, TaskAuthorityId: authority, Initial: initial}
+	hello := &pb.Hello{WorkerId: id, Epoch: epoch, Version: "1.0.1", Capabilities: capabilities, TaskAuthorityId: authority, Initial: initial}
 	if e = stream.Send(&pb.WorkerFrame{Body: &pb.WorkerFrame_Hello{Hello: hello}}); e != nil {
 		return
 	}
@@ -177,6 +177,10 @@ func (b *bridge) command(msg *pb.Command, enabled []string, send func(*pb.Worker
 		if action.SetPaused.Paused {
 			c.Action = "pause"
 		}
+	case *pb.Command_ConfigureAttachments:
+		c.Action = "configureAttachments"
+		c.Source = action.ConfigureAttachments.Source
+		c.ExpectedRevision = action.ConfigureAttachments.ExpectedRevision
 	case *pb.Command_CancelAttempt:
 		c.Action = "cancelAttempt"
 		c.AttemptID = action.CancelAttempt.AttemptId

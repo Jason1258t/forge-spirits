@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Forge Spirits Panel
-  version: 1.0.0
+  version: 1.0.1
   description: Proposed v1. Project tasks via TaskService, execution projections and worker commands.
     See README for stream and failure semantics.
 servers:
@@ -1761,6 +1761,14 @@ components:
             - pause
             - resume
             - cancelAttempt
+            - configureAttachments
+        attachmentModule:
+          type: object
+          additionalProperties: false
+          required: [source, revision]
+          properties:
+            source: {type: string, enum: ['off', local, artifacts]}
+            revision: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
         features:
           type: array
           items:
@@ -1901,6 +1909,7 @@ components:
       properties:
         workspace: {type: boolean}
         attachments: {type: boolean}
+        attachmentStatus: {type: string, enum: [ready, disabled, unavailable, unsupported]}
         fullCreate: {type: boolean}
     TaskFeature:
       type: object
@@ -2440,6 +2449,14 @@ components:
           - type: 'null'
     CommandRequest:
       oneOf:
+      - type: object
+        additionalProperties: false
+        required: [action, expectedEpoch, source, expectedRevision]
+        properties:
+          action: {type: string, enum: [configureAttachments]}
+          expectedEpoch: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+          source: {type: string, enum: ['off', local, artifacts]}
+          expectedRevision: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
       - type: object
         additionalProperties: false
         required:

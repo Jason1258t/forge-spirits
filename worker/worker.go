@@ -53,7 +53,12 @@ type Worker struct {
 	control, events bool
 	stopping        bool
 }
+type AttachmentModule struct {
+	Source   string `json:"source"`
+	Revision uint64 `json:"revision"`
+}
 type checkpoint struct {
+	Attachments         AttachmentModule
 	WorkerID, Authority string
 	Paused              bool
 	Attempts            []*attempt
@@ -217,6 +222,9 @@ func Open(ctx context.Context, c config.Config, ports Ports) (*Worker, error) {
 			return nil, fmt.Errorf("%w: worker.id or TaskService authority changed", ErrConfig)
 		}
 	}
+	if w.durable.Attachments.Revision == 0 {
+		w.durable.Attachments = AttachmentModule{Source: "off", Revision: 1}
+	}
 	// Every local command effect and final receipt share a single checkpoint.
 	// A leftover acceptance therefore cannot represent a committed effect.
 	interrupted := false
@@ -375,18 +383,19 @@ func (w *Worker) Online(control, events bool) {
 }
 
 type State struct {
-	WorkerID string `json:"workerId"`
-	Epoch    string `json:"epoch"`
-	Revision uint64 `json:"revision"`
-	Paused   bool   `json:"paused"`
-	Active   int    `json:"active"`
-	Reserved int    `json:"reserved"`
-	Queued   int    `json:"queued"`
-	Blocked  int    `json:"blocked"`
-	Mode     string `json:"mode"`
-	Control  bool   `json:"controlOnline"`
-	Events   bool   `json:"eventsOnline"`
-	Reason   string `json:"reason,omitempty"`
+	Attachments AttachmentModule `json:"attachmentModule"`
+	WorkerID    string           `json:"workerId"`
+	Epoch       string           `json:"epoch"`
+	Revision    uint64           `json:"revision"`
+	Paused      bool             `json:"paused"`
+	Active      int              `json:"active"`
+	Reserved    int              `json:"reserved"`
+	Queued      int              `json:"queued"`
+	Blocked     int              `json:"blocked"`
+	Mode        string           `json:"mode"`
+	Control     bool             `json:"controlOnline"`
+	Events      bool             `json:"eventsOnline"`
+	Reason      string           `json:"reason,omitempty"`
 }
 
 func (w *Worker) stateView() State {
@@ -394,7 +403,7 @@ func (w *Worker) stateView() State {
 	if w.cfg.Backend != nil {
 		mode = "connected"
 	}
-	s := State{WorkerID: w.cfg.Worker.ID, Epoch: w.epoch, Revision: w.revision, Paused: w.durable.Paused, Reserved: w.supervisor.reserved(w.durable.Attempts), Queued: w.provisioner.queued, Blocked: w.provisioner.blocked, Mode: mode, Control: w.control, Events: w.events}
+	s := State{Attachments: w.durable.Attachments, WorkerID: w.cfg.Worker.ID, Epoch: w.epoch, Revision: w.revision, Paused: w.durable.Paused, Reserved: w.supervisor.reserved(w.durable.Attempts), Queued: w.provisioner.queued, Blocked: w.provisioner.blocked, Mode: mode, Control: w.control, Events: w.events}
 	for _, a := range w.durable.Attempts {
 		if a.Stage == "running" && a.Status == "running" {
 			s.Active++

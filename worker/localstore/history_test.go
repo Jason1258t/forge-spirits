@@ -61,3 +61,40 @@ func TestImmutableAndIsolated(t *testing.T) {
 		t.Fatal("tamper undetected")
 	}
 }
+
+func TestPrivateVolumeCannotBeRecreatedOrSubstituted(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "uploads")
+	if _, e := ExistingBlobs(dir); e == nil {
+		t.Fatal("accepted missing volume")
+	}
+	if e := os.Mkdir(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	b, e := ExistingBlobs(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	o := st.Object{ProjectID: "site", ArtifactID: "file", SizeBytes: 3, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("one")))}
+	if e = b.PutIfAbsent(t.Context(), o, strings.NewReader("one")); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.Rename(dir, dir+"-old"); e != nil {
+		t.Fatal(e)
+	}
+	if b.PutIfAbsent(t.Context(), o, strings.NewReader("one")) == nil {
+		t.Fatal("recreated volume")
+	}
+	if e = os.Mkdir(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	if b.PutIfAbsent(t.Context(), o, strings.NewReader("one")) == nil {
+		t.Fatal("wrote to wrong volume")
+	}
+	if e = os.Chmod(dir, 0755); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = ExistingBlobs(dir); e == nil {
+		t.Fatal("accepted public directory")
+	}
+}

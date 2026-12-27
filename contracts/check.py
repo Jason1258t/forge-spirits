@@ -58,6 +58,10 @@ for field in ("workerId", "adapter", "connectionString"):
     check(model("Task"), {**example["Task"], field: "hidden"}, False)
 check(model("TaskFields"), {**example["TaskFields"], "status": "done"}, False)
 check(model("Task"), {**example["Task"], "status": "verified"})
+module_request = {"action":"configureAttachments","expectedEpoch":"boot","source":"local","expectedRevision":"1"}
+check(model("CommandRequest"), module_request)
+for bad in ({"source":"https://external.invalid"}, {"expectedRevision":"0"}, {"projectId":"site"}, {"path":"/tmp"}):
+    check(model("CommandRequest"), {**module_request,**bad}, False)
 check(model("TaskCapabilities"), {"workspace": True, "attachments": False})
 check(model("TaskCapabilities"), {"workspace": False}, False)
 member = dict(id="mechanics", title="Mechanics", branch="work", policy="together", position=1, size=3)
@@ -253,6 +257,8 @@ with tempfile.TemporaryDirectory() as tmp:
     proto = descriptor_pb2.FileDescriptorSet.FromString(out.read_bytes()).file[0]
     hello = next(m for m in proto.message_type if m.name == "Hello")
     assert any(f.name == "task_authority_id" and f.number == 6 for f in hello.field)
+    command = next(m for m in proto.message_type if m.name == "Command")
+    assert any(f.name == "configure_attachments" and f.number == 7 for f in command.field)
     rpc = proto.service[0].method[0]
     assert rpc.name == "Connect" and rpc.client_streaming and rpc.server_streaming
     phases = {v.name.removeprefix("PHASE_").lower() for v in proto.enum_type[0].value[1:]}

@@ -12,7 +12,7 @@ import {
 import { api } from './api'
 import { mode, Problem, type S, type Task } from './types'
 import { Modal, ErrorBox } from './ui'
-import { FileRow, Upload } from './TaskFiles'
+import { AttachmentUnavailable, FileRow, Upload } from './TaskFiles'
 import { MarkdownField } from './TaskText'
 import {
   Checklist,
@@ -339,7 +339,7 @@ export function Editor({
                 {cap.data?.attachments ? (
                   <Upload project={p} busy={busy} add={(file) => patch({ files: [...files, file] })} />
                 ) : (
-                  <small>Хранилище вложений не подключено.</small>
+                  <AttachmentUnavailable status={cap.data?.attachmentStatus} />
                 )}
                 {base?.workspace?.attachments?.map((a) =>
                   detach.includes(a.id) ? (
@@ -354,8 +354,9 @@ export function Editor({
                     <FileRow
                       key={a.id}
                       file={a}
-                      task={base}
+                      task={cap.data?.attachments ? base : undefined}
                       remove={
+                        !cap.data?.attachments ||
                         base.workspace?.journal?.some((n) => n.attachmentId === a.id)
                           ? undefined
                           : () => patch({ detach: [...detach, a.id] })

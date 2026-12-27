@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Download, Eye, Paperclip, Unlink, X } from 'lucide-react'
 import { api, http, send } from './api'
-import { Problem, type Task } from './types'
+import { Problem, type S, type Task } from './types'
 import { ErrorBox } from './ui'
 import type { FileRef } from './taskWorkspace'
 import s from './style.module.css'
@@ -199,5 +199,21 @@ export function FileRow({ file, task, remove }: { file: FileRef; task?: Task; re
       {read.error && <ErrorBox error={read.error} />}
       {preview !== undefined && <pre>{preview}</pre>}
     </div>
+  )
+}
+
+export function AttachmentUnavailable({
+  status,
+}: {
+  status?: S['TaskCapabilities']['attachmentStatus']
+}) {
+  return (
+    <small role="status">
+      {status === 'disabled'
+        ? 'Вложения отключены. В разделе «Исполнители» откройте «Модули Worker» и выберите «Развернуть вложения».'
+        : status === 'unavailable'
+          ? 'Вложения недоступны. Проверьте связь с Worker и доступ к хранилищу.'
+          : 'Вложения недоступны. Подключите Worker с поддержкой модуля вложений.'}
+    </small>
   )
 }

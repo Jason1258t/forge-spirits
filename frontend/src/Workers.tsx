@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient, queryOptions } from '@tanstack/react-query'
 import { ChevronRight, Cpu, ListOrdered, Pause, Play, Square, Radio, Waypoints } from 'lucide-react'
+import { WorkerModules } from './WorkerModules'
 import { api } from './api'
 import { commandIds, pendingTarget, target, unresolved } from './commands'
 import { useStream } from './stream'
@@ -33,7 +34,12 @@ export function Roster({
     </section>
   )
 }
-const actionText = { pause: 'Пауза', resume: 'Возобновление', cancelAttempt: 'Отмена попытки' }
+const actionText = {
+  configureAttachments: 'Настройка вложений',
+  pause: 'Пауза',
+  resume: 'Возобновление',
+  cancelAttempt: 'Отмена попытки',
+}
 const statusText = {
   pending: 'Запрос отправлен',
   accepted: 'Принято, ждём применения',
@@ -43,7 +49,7 @@ const statusText = {
   expired: 'Срок истёк',
   rejected: 'Отклонено',
 }
-function Commands({ w, a }: { w: Worker; a?: Attempt }) {
+function Commands({ w, a, modules }: { w: Worker; a?: Attempt; modules?: S['Module'][] }) {
   const qc = useQueryClient()
   const id = w.workerId
   const [ids, set] = useState(() => commandIds(id))
@@ -64,7 +70,15 @@ function Commands({ w, a }: { w: Worker; a?: Attempt }) {
         queryFn: async () => {
           const c = await api.command(id, cmd)
           if (!unresolved(c.status))
-            for (const k of ['snapshot', 'workers', 'tasks', 'task', 'attempts', 'attempt'])
+            for (const k of [
+              'snapshot',
+              'workers',
+              'tasks',
+              'task',
+              'attempts',
+              'attempt',
+              'task-capabilities',
+            ])
               void qc.invalidateQueries({ queryKey: [k] })
           return c
         },
@@ -145,6 +159,22 @@ function Commands({ w, a }: { w: Worker; a?: Attempt }) {
             </button>
           </div>
         </Modal>
+      )}
+      {modules && (
+        <WorkerModules
+          key={w.epoch + '-' + w.attachmentModule?.revision}
+          worker={w}
+          modules={modules}
+          pending={disabled('attachments')}
+          change={(source) =>
+            action.mutate({
+              action: 'configureAttachments',
+              source,
+              expectedRevision: w.attachmentModule!.revision,
+              expectedEpoch: w.epoch,
+            })
+          }
+        />
       )}
       {action.isPending && <small>Отправка запроса…</small>}
       {action.error && <ErrorBox error={action.error} />}
@@ -293,7 +323,7 @@ export function WorkerCard({
           Поток панели <Connection label="Поток панели" link={link} />
         </span>
       )}
-      <Commands key={id} w={w} a={a} />
+      <Commands key={id} w={w} a={a} modules={details ? modules : undefined} />
       {details && (
         <>
           <details className={s.meta}>
@@ -304,22 +334,6 @@ export function WorkerCard({
             <div>
               {new Date(w.observedAt).toLocaleString('ru-RU')} · {w.epoch} · v{w.revision}
             </div>
-            <h3>Модули</h3>
-            {modules.map((x) => (
-              <span key={x.id}>
-                {x.name} · {x.version} ·{' '}
-                {
-                  {
-                    ready: 'Готов',
-                    degraded: 'С ограничениями',
-                    unavailable: 'Недоступен',
-                    unknown: 'Неизвестно',
-                  }[x.health]
-                }{' '}
-                {x.detail}
-              </span>
-            ))}
-            {!modules.length && 'Нет данных'}
             <h3>Измерения</h3>
             {m ? (
               <>

@@ -55,6 +55,8 @@ message State {
   uint32 active = 3;
   uint32 queued = 4;
   google.protobuf.Timestamp observed_at = 5;
+  string attachment_source = 6; // off, local, artifacts
+  uint64 attachment_revision = 7; // zero on older workers
 }
 
 message RequestState {}
@@ -67,9 +69,11 @@ message Command {
   oneof action {
     SetPaused set_paused = 5;
     CancelAttempt cancel_attempt = 6;
+    ConfigureAttachments configure_attachments = 7;
   }
 }
 
+message ConfigureAttachments { string source = 1; uint64 expected_revision = 2; }
 message SetPaused { bool paused = 1; }
 message CancelAttempt { string attempt_id = 1; }
 
