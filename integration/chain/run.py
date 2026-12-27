@@ -82,8 +82,18 @@ class Stand:
             time.sleep(0.2)
 
     def cli(self, *args):
-        reply = sp.run([*self.worker, *args], cwd=self.path, env=self.env,
-                       capture_output=True, timeout=12)
+        def invoke():
+            return sp.run([*self.worker, *args], cwd=self.path, env=self.env,
+                          capture_output=True, timeout=12)
+
+        reply = invoke()
+        # A lost status response can be read once more. Never retry a write.
+        if args[:2] == ("task", "show") and reply.returncode == 6:
+            error = json.loads(reply.stdout)
+            if (error.get("version") == 1 and error.get("ok") is False
+                    and error.get("error", {}).get("code") == "outcome_unknown"):
+                time.sleep(0.2)
+                reply = invoke()
         check(reply.returncode == 0, f"{args}: {reply.stdout.decode()} {reply.stderr.decode()}")
         msg = json.loads(reply.stdout)
         check(msg["version"] == 1 and msg["ok"], msg)

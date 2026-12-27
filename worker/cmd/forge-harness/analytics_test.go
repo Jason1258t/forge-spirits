@@ -54,8 +54,26 @@ func TestBlockedAnalytics(t *testing.T) {
 	})
 }
 
+func TestAnalyticsFlushTimeout(t *testing.T) {
+	// The sink never finishes. Exercise the real marker with a virtual
+	// deadline so host scheduling cannot consume its entire 100 ms budget.
+	summary := filepath.Join(t.TempDir(), "snapshot.json")
+	synctest.Test(t, func(t *testing.T) {
+		s := newObservations(summary)
+		start := time.Now()
+		s.finish()
+		elapsed := time.Since(start)
+		if elapsed < 1900*time.Millisecond || elapsed > 2*time.Second || !s.missed.Load() {
+			t.Fatal("unexpected flush deadline", elapsed)
+		}
+		if st, err := os.Stat(summary + ".incomplete"); err != nil || st.Mode() != 0600 {
+			t.Fatal("missing private warning at shutdown", err)
+		}
+	})
+}
+
 func TestAnalyticsWarning(t *testing.T) {
-	for _, reason := range []string{"unavailable", "rejected", "full", "timeout", "export"} {
+	for _, reason := range []string{"unavailable", "rejected", "full", "export"} {
 		t.Run(reason, func(t *testing.T) {
 			dir := t.TempDir()
 			summary := filepath.Join(dir, "snapshot.json")
@@ -71,14 +89,12 @@ func TestAnalyticsWarning(t *testing.T) {
 			o := gateway.Observation{RequestID: "r", CallID: "a", Model: "primary", Outcome: "success"}
 			var s *observations
 			switch reason {
-			case "full", "timeout":
+			case "full":
 				s = newObservations(summary)
-				if reason == "full" {
-					for range cap(s.queue) + 1 {
-						s.enqueue(o)
-					}
-					close(s.done)
+				for range cap(s.queue) + 1 {
+					s.enqueue(o)
 				}
+				close(s.done)
 			default:
 				s = startAnalytics(path, summary, "demo", "opencode", "primary")
 				if reason == "rejected" {
