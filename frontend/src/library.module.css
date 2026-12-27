@@ -856,3 +856,25 @@
     margin: 0;
   }
 }
+.tier {
+  display: block;
+  margin-top: 6px;
+  max-width: 100%;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 6px;
+  color: inherit;
+  cursor: pointer;
+}
+.matrix .tierHeading th {
+  font-size: 13px;
+  background: var(--bg);
+  padding: 8px 14px;
+}
+.matrixFilters button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--panel);
+}

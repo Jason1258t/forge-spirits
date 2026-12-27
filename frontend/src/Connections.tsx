@@ -1,6 +1,7 @@
 import { GatewayEditor, GatewayGroup, matchesGateway, type Draft } from './Gateways'
 import { ModelMatrix } from './ModelMatrix'
-import { HarnessSelect, ModuleError, useCatalogProbe } from './libraryUi'
+import { compareModels, routeView, type ModelOrder } from './matrix'
+import { ModelSort, useExclusionClock, HarnessSelect, ModuleError, useCatalogProbe } from './libraryUi'
 import { Routes } from './Routes'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -318,6 +319,19 @@ function Library() {
   const [harness, filter] = useState('')
   const [state, choose] = useState('')
   const [notice, announce] = useState('')
+  const [order, sort] = useState<ModelOrder>('availability')
+  const matrix = useQuery({
+    queryKey: ['model-matrix'],
+    queryFn: api.getModelMatrix,
+    enabled: !!providers.data?.length,
+  })
+  const now = useExclusionClock(matrix.data ?? [])
+  const views = new Map(
+    (matrix.error ? [] : (matrix.data ?? [])).map((row) => [
+      row.connectionId,
+      routeView(row, harness, now),
+    ]),
+  )
   const rows = query.data ?? []
   const visible = rows.filter(
     (x) =>
@@ -331,7 +345,14 @@ function Library() {
   const groups = (providers.data ?? [])
     .map((g) => ({
       g,
-      items: visible.filter((x) => x.gatewayId === g.id).sort((a, b) => a.model.localeCompare(b.model)),
+      items: visible
+        .filter((x) => x.gatewayId === g.id)
+        .sort((a, b) => {
+          const x = views.get(a.id),
+            y = views.get(b.id)
+          if (!x || !y) return Number(!x) - Number(!y) || a.model.localeCompare(b.model)
+          return compareModels(x, y, order)
+        }),
     }))
     .filter(
       ({ g, items }) =>
@@ -410,6 +431,7 @@ function Library() {
             onChange={(e) => search(e.target.value)}
           />
         </label>
+        {!!providers.data?.length && <ModelSort order={order} change={sort} />}
         <HarnessSelect value={harness} change={filter} options={options} />
         <Select
           value={state}
@@ -429,6 +451,7 @@ function Library() {
           onClick={() => {
             announce('')
             if (!demo) void providers.refetch()
+            if (providers.data?.length) void matrix.refetch()
             void query.refetch()
           }}
         >

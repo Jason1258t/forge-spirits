@@ -375,6 +375,9 @@ func (l *Library) reconcile(ctx context.Context, tx *sql.Tx, g Gateway, models m
 		c.Info = &info
 		if prev, exists := existing[model]; exists {
 			c.ID, c.Revision = prev.ID, prev.Revision
+			if c.fingerprint() == prev.fingerprint() {
+				c.Tier, c.TierRevision = prev.Tier, prev.TierRevision
+			}
 			if !toggle || len(adopt) > 0 {
 				c.Enabled = prev.Enabled
 			}

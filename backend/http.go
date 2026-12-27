@@ -135,7 +135,7 @@ func (s *Server) Panel() http.Handler {
 			switch op {
 			case "listRepositoryProfiles", "connectRepository":
 				data, err = q.repositories()
-			case "diagnoseModel", "listGateways", "saveGateway", "deleteGateway", "syncGateway", "getModelMatrix", "listConnections", "saveConnection", "deleteConnection", "testConnection",
+			case "setModelTier", "diagnoseModel", "listGateways", "saveGateway", "deleteGateway", "syncGateway", "getModelMatrix", "listConnections", "saveConnection", "deleteConnection", "testConnection",
 				"listRoutes", "saveRoute", "deleteRoute", "analyticsSummary", "operationsSummary":
 				data, err = q.modules()
 			case "setProjectArchive":
@@ -187,6 +187,7 @@ func (s *Server) Panel() http.Handler {
 	route("PUT", "/connections/{connectionId}", "saveConnection", "Connection", 200)
 	route("DELETE", "/connections/{connectionId}", "deleteConnection", "", 204)
 	route("POST", "/connections/{connectionId}/test", "testConnection", "ProbeResult", 200)
+	route("PUT", "/connections/{connectionId}/tier", "setModelTier", "Connection", 200)
 	route("POST", "/connections/{connectionId}/diagnose", "diagnoseModel", "Diagnostic", 200)
 	route("GET", "/routes", "listRoutes", "RoutePage", 200)
 	route("PUT", "/routes/{routeId}", "saveRoute", "Route", 200)
@@ -294,6 +295,8 @@ func (q *request) parse(r *http.Request) error {
 		model = "ArchiveInput"
 	case "connectRepository":
 		model = "RepositoryInput"
+	case "setModelTier":
+		model = "TierChange"
 	case "saveRoute":
 		model = "RouteFields"
 	case "saveConnection":

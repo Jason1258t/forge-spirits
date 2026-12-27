@@ -26,6 +26,7 @@ import (
 // APIKey must be a short-lived relay credential, never an upstream key.
 // Binary is an optional absolute path to a trusted CLI.
 type Config struct {
+	StepTiers                                       map[string]string // requested minimum to actual tier, OpenCode only
 	ID, BaseURL, Model, Format, APIKey, Dir, Binary string
 	Isolate                                         bool // require the system sandbox; fail closed if unavailable
 }
@@ -54,7 +55,7 @@ func Compatible(id, format string) bool {
 }
 
 func (c Config) validate() error {
-	if !Compatible(c.ID, c.Format) {
+	if len(c.StepTiers) > 0 && (c.ID != "opencode" || c.Format != chat) || !Compatible(c.ID, c.Format) {
 		return errors.New("incompatible harness and API format")
 	}
 	if !modelID.MatchString(c.Model) || len(c.APIKey) == 0 || len(c.APIKey) > 4096 || strings.ContainsAny(c.APIKey, "\x00\r\n") {
@@ -125,12 +126,19 @@ func (c Config) prepare(profile string) (*exec.Cmd, error) {
 		if c.Format == messages {
 			endpoint += "/v1"
 		}
+		agents := map[string]any{"title": map[string]bool{"disabled": true}}
+		models := map[string]any{c.Model: map[string]string{"name": c.Model}}
+		if len(c.StepTiers) > 0 {
+			if err := profiles(c.StepTiers, agents, models); err != nil {
+				return nil, err
+			}
+		}
 		config := map[string]any{
-			"agents": map[string]any{"title": map[string]bool{"disabled": true}},
+			"agents": agents,
 			"providers": map[string]any{"forge": map[string]any{
 				"name": "Forge Spirits", "env": []string{"FS_HARNESS_KEY"}, "package": "@opencode/ai/providers/" + provider,
 				"settings": map[string]string{"baseURL": endpoint},
-				"models":   map[string]any{c.Model: map[string]string{"name": c.Model}},
+				"models":   models,
 			}},
 		}
 		data, err := json.Marshal(config)
@@ -139,6 +147,9 @@ func (c Config) prepare(profile string) (*exec.Cmd, error) {
 		}
 		env = append(env, key, "OPENCODE_CONFIG_CONTENT="+string(data), "OPENCODE_DISABLE_MODELS_FETCH=true", "OPENCODE_DISABLE_PROJECT_CONFIG=true", "OPENCODE_DISABLE_AUTOUPDATE=true")
 		args = []string{"run", "--standalone", "--format", "json", "--title", "Forge Spirits", "--model", "forge/" + c.Model}
+		if len(c.StepTiers) > 0 {
+			args = append(args, "--agent", "forge-advisor")
+		}
 	case "deepseek":
 		api := c.Format
 		if api == chat {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Network, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import { tierLabel } from './matrix'
 import { api } from './api'
 import { formats, harnessName, harnessNames, providerNames, type Connection } from './library'
 import { chainError, limits, routeId, validLimit, type Route, type RouteFields } from './routeSettings'
@@ -45,7 +46,7 @@ function Chain({
               {item ? (
                 <>
                   <small>
-                    {id} · {item.model} · {formats[item.format]}
+                    {item.gatewayId ? tierLabel(item.tier) : id} · {item.model} · {formats[item.format]}
                   </small>
                   {!item.enabled && <small data-color="orange">Выключено</small>}
                   {change && (
@@ -101,6 +102,12 @@ function Summary({ item, library }: { item: Route; library: Connection[] }) {
         {harnessName(item.harness)}
         {primary?.gatewayId && ' · ' + primary.name}
       </dd>
+      {item.delegate && (
+        <>
+          <dt>Шаги</dt>
+          <dd>Субагенты по тирам</dd>
+        </>
+      )}
       <dt>Лимиты</dt>
       <dd>
         {item.maxCalls} POST · {item.timeoutSeconds} с
@@ -172,7 +179,8 @@ function RouteEditor({
       !connections.includes(x.id) &&
       [x.name, x.model, x.id, x.baseUrl].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   )
-  const compatible = (item: Connection) => item.harnesses.includes(harness)
+  const compatible = (item: Connection) =>
+    item.harnesses.includes(harness) && (!fields.delegate || item.tier === 'A' || item.tier === 'S')
   return (
     <Modal title={base ? 'Изменить маршрут' : 'Новый маршрут'} close={cancel}>
       <form
@@ -205,7 +213,16 @@ function RouteEditor({
             </label>
             <label>
               Исполнитель
-              <select value={harness} onChange={(e) => set({ ...fields, harness: e.target.value })}>
+              <select
+                value={harness}
+                onChange={(e) =>
+                  set({
+                    ...fields,
+                    harness: e.target.value,
+                    delegate: e.target.value === 'opencode' && fields.delegate,
+                  })
+                }
+              >
                 {Object.entries(harnessNames).map(([v, name]) => (
                   <option key={v} value={v}>
                     {name}
@@ -227,7 +244,7 @@ function RouteEditor({
                 onChange={(e) => {
                   selectGateway(e.target.value)
                   search('')
-                  set({ ...fields, connections: [], fallbackOnLimit: false })
+                  set({ ...fields, connections: [], fallbackOnLimit: false, delegate: false })
                 }}
               >
                 {[...pools].map(([key, name]) => (
@@ -238,6 +255,28 @@ function RouteEditor({
                 {library.some((c) => !c.gatewayId) && <option value="">Ручные подключения</option>}
               </select>
             </label>
+          )}
+          {(fields.delegate ||
+            (gateway &&
+              harness === 'opencode' &&
+              library.some((x) => x.gatewayId === gateway && x.format === 'openai-chat'))) && (
+            <>
+              <label className={c.check}>
+                <input
+                  type="checkbox"
+                  checked={!!fields.delegate}
+                  onChange={(e) => set({ ...fields, delegate: e.target.checked })}
+                />
+                Делегировать шаги по тирам
+              </label>
+              {fields.delegate && (
+                <small>
+                  Цепочка задаёт ведущего (S или A). Для шагов разрешены включённые модели этого шлюза с
+                  подтверждённым ответом. При отсутствии точного тира выбирается ближайший более сильный.
+                  Лимит вызовов общий.
+                </small>
+              )}
+            </>
           )}
           {library.length > 12 && (
             <label>
@@ -261,8 +300,7 @@ function RouteEditor({
               </option>
               {available.map((x) => (
                 <option key={x.id} value={x.id} disabled={!compatible(x)}>
-                  {x.name} · {x.model} · {x.gatewayId ? x.gatewayId.slice(0, 8) : x.id} ·{' '}
-                  {formats[x.format]}
+                  {x.name} · {x.model} · {x.gatewayId ? tierLabel(x.tier) : x.id} · {formats[x.format]}
                   {!compatible(x) ? ' · Несовместимо' : !x.enabled ? ' · Выключено' : ''}
                 </option>
               ))}

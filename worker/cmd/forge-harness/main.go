@@ -60,6 +60,7 @@ func run() error {
 	}
 	defer lib.Close()
 	var plan []gateway.Connection
+	var steps gateway.StepPlan
 	if *profile != "" {
 		route, selected, e := lib.ResolveRoute(ctx, *profile)
 		if e != nil {
@@ -84,6 +85,10 @@ func run() error {
 			if e != nil {
 				return e
 			}
+		}
+		steps, e = lib.Steps(ctx, route, plan[0])
+		if e != nil {
+			return e
 		}
 	} else {
 		c, err := lib.Select(ctx, *id, strings.Split(*routes, ","))
@@ -198,11 +203,17 @@ func run() error {
 	session, stopSession := context.WithCancelCause(ctx)
 	defer stopSession(nil)
 	budgetErr := fmt.Errorf("gateway call budget exhausted (calls=%d/%d). Please verify tool effects before retrying.", *budget, *budget)
-	relay, err := gateway.StartRoutesWithBudgetStop(ctx, plan, *budget, observe, func() { stopSession(budgetErr) })
+	relay, err := gateway.StartStepRelay(ctx, plan, steps, *budget, observe, func() { stopSession(budgetErr) })
 	if err != nil {
 		return err
 	}
 	cfg := harness.Config{Isolate: *isolate, ID: *id, Binary: *binary, Dir: *dir, Model: c.Model, Format: c.Format, BaseURL: relay.BaseURL, APIKey: relay.Token}
+	if len(steps) > 0 {
+		cfg.StepTiers = map[string]string{}
+		for tier, target := range steps {
+			cfg.StepTiers[tier] = target.Tier
+		}
+	}
 	if cfg.Isolate {
 		if err := sandboxchildren.Adopt(); err != nil {
 			relay.Close()

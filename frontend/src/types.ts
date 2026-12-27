@@ -36,6 +36,7 @@ export type Write = {
     | S['QueueRequest']
     | S['CommandRequest']
     | S['GatewayInput']
+    | S['TierChange']
     | Settings
     | S['RouteFields']
     | { revision: number }

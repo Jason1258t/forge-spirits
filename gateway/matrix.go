@@ -10,6 +10,8 @@ const catalogFreshness = time.Minute
 
 // ModelMatrixItem describes one configured connection, not a successful inference.
 type ModelMatrixItem struct {
+	Tier         string      `json:"tier,omitempty"`
+	TierRevision int64       `json:"tierRevision,omitempty"`
 	Diagnostic   *Diagnostic `json:"diagnostic,omitempty"`
 	ConnectionID string      `json:"connectionId"`
 	Model        string      `json:"model"`
@@ -61,7 +63,7 @@ WHERE c.data IS NOT NULL ORDER BY c.id,i.harness`)
 			if json.Unmarshal(diagnostic, &d) == nil && validOutcome(d.Status) && d.LatencyMS >= 0 && d.HTTP >= 0 && d.HTTP <= 999 && !d.ObservedAt.IsZero() {
 				last = &d
 			}
-			items = append(items, ModelMatrixItem{Diagnostic: last,
+			items = append(items, ModelMatrixItem{Tier: c.Tier, TierRevision: c.TierRevision, Diagnostic: last,
 				ConnectionID: c.ID, Model: c.Model, Harnesses: c.Harnesses, Enabled: c.Enabled,
 				Status: status, Detail: detail, ObservedAt: at,
 			})

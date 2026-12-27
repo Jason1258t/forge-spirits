@@ -170,6 +170,15 @@ func (q *request) modules() (any, error) {
 			return !q.allowed(Access{Operation: q.Operation, Connection: c.ID})
 		})
 		out = object{"items": items}
+	case "setModelTier":
+		if !q.allowed(Access{Operation: "saveConnection", Connection: q.Connection}) {
+			return nil, denied
+		}
+		var in gateway.TierChange
+		if json.Unmarshal(encode(q.body), &in) != nil {
+			return nil, invalid
+		}
+		out, err = m.Library.SetTier(q, q.actor, q.key, q.Connection, int64(q.rev), in)
 	case "diagnoseModel":
 		out, err = m.Library.Diagnose(q, q.actor, q.key, q.Connection, int64(q.body["revision"].(float64)))
 	case "testConnection":

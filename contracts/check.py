@@ -184,6 +184,11 @@ for field in item:
 for extra in ({"keyRef": "env:TEST"}, {"baseUrl": "hidden"}, {"status": "running"},
               {"observedAt": "yesterday"}, {"detail": ""}):
     check(model("ModelMatrixItem"), {**item, **extra}, False)
+for tier in ("S", "A", "B", "C", "specialist", "", "D", "s", 1, None):
+    check(model("TierChange"), {"tier":tier, "tierRevision":0}, tier in ("S", "A", "B", "C", "specialist", ""))
+check(model("TierChange"), {"tier":"S", "tierRevision":-1}, False)
+check(model("ModelMatrixItem"), {**item,"tier":"S","tierRevision":1})
+check(model("ModelMatrixItem"), {**item,"tier":"D"}, False)
 route_fields = example["RouteFields"]
 route = {**route_fields, "id": "writer", "revision": 1}
 check(model("RoutePage"), {"items": [route]})

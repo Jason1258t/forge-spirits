@@ -133,3 +133,51 @@ export function routeView(row: ModelEntry, cli: string, now: number) {
     lastSuccess: successful ? Math.max(...successes.map((call) => Date.parse(call.observedAt))) : 0,
   }
 }
+
+export const tierNames = {
+  S: 'Архитектура и сложные изменения',
+  A: 'Разработка и исправления с тестами',
+  B: 'Небольшие правки',
+  C: 'Вспомогательные операции',
+  specialist: 'Специалисты вне разработки',
+} satisfies Record<components['schemas']['ModelTier'], string>
+export const tierLabel = (t?: ModelEntry['tier']) =>
+  !t ? 'Без тира' : t === 'specialist' ? 'Специалист' : 'Тир ' + t
+export const sortModes = {
+  tier: 'По тирам',
+  availability: 'Сначала доступные',
+  name: 'По имени',
+  calls: 'По вызовам CLI',
+}
+export type ModelOrder = keyof typeof sortModes
+
+type View = ReturnType<typeof routeView>
+export function availability(view: View) {
+  const { row, calls, priority } = view
+  if (priority === 3) return 7
+  if (priority === 2) return 6
+  if (row.status === 'unavailable') return 5
+  const recent = row.diagnostic
+  let status = recent?.status
+  let limited = recent?.http === 429
+  let at = recent ? Date.parse(recent.observedAt) : 0
+  for (const c of calls) {
+    if (c.excluded || !row.harnesses.includes(c.harness) || Date.parse(c.observedAt) < at) continue
+    at = Date.parse(c.observedAt)
+    status = c.status
+    limited = c.reason === 'http_429'
+  }
+  if (status === 'success') return 0
+  if (!status) return 1
+  if (status === 'unknown') return 2
+  return limited ? 3 : 4
+}
+const levels = [...Object.keys(tierNames), '']
+export function compareModels(a: View, b: View, order: ModelOrder) {
+  const alpha = () => a.row.model.localeCompare(b.row.model)
+  if (order === 'name') return alpha()
+  const working = () => a.priority - b.priority || b.lastSuccess - a.lastSuccess
+  if (order === 'calls') return working() || alpha()
+  const tier = order === 'tier' ? levels.indexOf(a.row.tier ?? '') - levels.indexOf(b.row.tier ?? '') : 0
+  return tier || availability(a) - availability(b) || working() || alpha()
+}

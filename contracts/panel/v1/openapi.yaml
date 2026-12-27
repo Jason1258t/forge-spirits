@@ -59,6 +59,28 @@ paths:
                 $ref: '#/components/schemas/GatewayPage'
         default:
           $ref: '#/components/responses/Error'
+  /connections/{connectionId}/tier:
+    put:
+      operationId: setModelTier
+      parameters:
+      - {name: connectionId, in: path, required: true, schema: {type: string}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      - {name: If-Match, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TierChange'
+      responses:
+        '200':
+          description: Operator classification for this target. Does not change its observations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Connection'
+        default:
+          $ref: '#/components/responses/Error'
   /gateways/{connectionId}:
     put:
       operationId: saveGateway
@@ -1197,6 +1219,8 @@ components:
       additionalProperties: false
       required: [connectionId, model, harnesses, enabled, status, detail, observedAt]
       properties:
+        tier: {$ref: '#/components/schemas/ModelTier'}
+        tierRevision: {type: integer, minimum: 1, maximum: 9007199254740991}
         diagnostic: {$ref: '#/components/schemas/Diagnostic'}
         connectionId: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
         model: {type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_./:+@~-]{0,199}$'}
@@ -1307,6 +1331,16 @@ components:
         contextTokens: {type: integer, minimum: 1}
         outputTokens: {type: integer, minimum: 1}
         created: {type: integer, minimum: 1}
+    ModelTier:
+      type: string
+      enum: [S, A, B, C, specialist]
+    TierChange:
+      type: object
+      additionalProperties: false
+      required: [tier, tierRevision]
+      properties:
+        tier: {type: string, enum: [S, A, B, C, specialist, '']}
+        tierRevision: {type: integer, minimum: 0, maximum: 9007199254740991}
     ConnectionFields:
       type: object
       additionalProperties: false
@@ -1357,6 +1391,8 @@ components:
       - revision
       - harnesses
       properties:
+        tier: {$ref: '#/components/schemas/ModelTier'}
+        tierRevision: {type: integer, minimum: 1, maximum: 9007199254740991}
         gatewayId: {type: string, minLength: 1}
         info: {$ref: '#/components/schemas/ModelInfo'}
         id:
@@ -1406,6 +1442,7 @@ components:
       additionalProperties: false
       required: [harness, connections, fallbackOnLimit, maxCalls, timeoutSeconds]
       properties:
+        delegate: {type: boolean, description: Allow OpenCode step profiles from the same gateway and the requested tier or higher.}
         harness: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
         connections:
           description: Connection IDs in priority order, preferred first.
@@ -1424,6 +1461,7 @@ components:
       additionalProperties: false
       required: [id, revision, harness, connections, fallbackOnLimit, maxCalls, timeoutSeconds]
       properties:
+        delegate: {type: boolean, description: Allow OpenCode step profiles from the same gateway and the requested tier or higher.}
         id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
         revision: {type: integer, minimum: 1, maximum: 9007199254740991}
         harness: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}

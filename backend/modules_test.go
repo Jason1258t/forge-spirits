@@ -30,6 +30,12 @@ func TestLibraryAPI(t *testing.T) {
 	f["apiKey"] = "raw"
 	p.do("PUT", path, "secret", `"0"`, f, 400, "")
 	p.get("/connections", "ConnectionPage")
+	tier := object{"tier": "S", "tierRevision": 0}
+	if code, _, _ := p.call("observer", origin, "PUT", path+"/tier", "no-tier", `"1"`, tier); code != 403 {
+		t.Fatal(code)
+	}
+	p.do("PUT", path+"/tier", "manual", `"1"`, tier, 412, "")
+	p.do("PUT", path+"/tier", "invalid", `"1"`, object{"tier": "D", "tierRevision": 0}, 400, "")
 	if p.post(path+"/test", "probe", object{"revision": 1}, 200, "ProbeResult")["ok"] != false {
 		t.Fatal("unconfigured credentials")
 	}

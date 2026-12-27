@@ -264,6 +264,25 @@ export const api = {
         if (result !== undefined) throw new Error('Удаление маршрута не подтверждено')
       },
     ),
+  setTier: (item: Connection, tier: S['TierChange']['tier']) =>
+    send<Connection>(
+      '/connections/' + id(item.id) + '/tier',
+      {
+        method: 'PUT',
+        body: { tier, tierRevision: item.tierRevision ?? 0 },
+        revision: String(item.revision),
+      },
+      undefined,
+      (saved) => {
+        if (
+          saved.id !== item.id ||
+          saved.revision !== item.revision ||
+          saved.tierRevision !== (item.tierRevision ?? 0) + 1 ||
+          (saved.tier ?? '') !== tier
+        )
+          throw new Error('Проверьте назначение тира')
+      },
+    ),
   diagnose: (item: Connection) =>
     send<S['Diagnostic']>(
       '/connections/' + id(item.id) + '/diagnose',
