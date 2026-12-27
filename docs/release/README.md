@@ -1,6 +1,6 @@
 # Подпись и проверка комплекта
 
-Для [версии 1.1.2](1.1.2.md) используйте [инструкцию проверки](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.2/VERIFY.md). Для [версии 1.1.1](1.1.1.md) используйте [инструкцию проверки](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.1/VERIFY.md). Для [версии 1.0.1](1.0.1.md) используйте [VERIFY.md из выпуска](https://github.com/Jason1258t/forge-spirits/releases/download/v1.0.1/VERIFY.md). Для 1.0.0 сохранена [прежняя инструкция](VERIFY-1.0.0.md).
+Для [версии 1.1.3](1.1.3.md) используйте [инструкцию проверки](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.3/VERIFY.md). Для [версии 1.1.2](1.1.2.md) используйте [инструкцию проверки](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.2/VERIFY.md). Для [версии 1.1.1](1.1.1.md) используйте [инструкцию проверки](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.1/VERIFY.md). Для [версии 1.0.1](1.0.1.md) используйте [VERIFY.md из выпуска](https://github.com/Jason1258t/forge-spirits/releases/download/v1.0.1/VERIFY.md). Для 1.0.0 сохранена [прежняя инструкция](VERIFY-1.0.0.md).
 
 Получите проверяющую программу scripts/release.py и открытый ключ forge-spirits-v1.pub по доверенному каналу. Сравните отпечаток ключа с переданным владельцем отдельно. Доверие к опубликованному архиву нельзя установить только по файлам из того же архива. Требуются Python 3.10+ и OpenSSH с поддержкой ssh-keygen -Y. Проверка не требует закрытого ключа, сети или прав администратора.
 
