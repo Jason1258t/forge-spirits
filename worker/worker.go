@@ -52,6 +52,8 @@ type Worker struct {
 	fault           error
 	control, events bool
 	stopping        bool
+	inspecting      bool
+	pauseCycle      uint64
 }
 type AttachmentModule struct {
 	Source   string `json:"source"`

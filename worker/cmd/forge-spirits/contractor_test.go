@@ -285,10 +285,22 @@ envAllow: [FORGE_FIXTURE_TOKEN]
 		refuse("attempt", "inspect", id)
 		write(filepath.Join(work, "release"), "ok")
 		waitFor(func() bool { return call("attempt", "inspect", id).Run() == nil })
-		var snapshot struct{ Proof, Workspace string }
+		if crashDir == "work" {
+			// The orphan is gone. Keep the Git checkout and its edited file
+			// while extending the attempt beyond the automatic cleanup cap.
+			large := filepath.Join(work, "large")
+			write(large, "")
+			if err := os.Truncate(large, 197<<20); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var snapshot struct {
+			Proof, Workspace string
+			WorkspaceBytes   int64
+		}
 		read(&snapshot, "attempt", "inspect", id)
-		if snapshot.Proof == "" || snapshot.Workspace == "" {
-			t.Fatal(snapshot)
+		if snapshot.Proof == "" || snapshot.Workspace == "" || crashDir == "work" && snapshot.WorkspaceBytes < 197<<20 {
+			t.Fatal("missing inspection evidence")
 		}
 		refuse("attempt", "resolve", id, snapshot.Proof, "--confirm-stopped")
 		flags := []string{"attempt", "resolve", id, snapshot.Proof, "--confirm-stopped", "--confirm-effects"}

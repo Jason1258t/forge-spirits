@@ -73,6 +73,12 @@ func response(q fs.Request, v any, e error) reply {
 	case errors.Is(e, fs.ErrForbidden), errors.Is(e, os.ErrPermission):
 		p.Code = "forbidden"
 		p.Message = "access denied or worker identity mismatch"
+	case errors.Is(e, fs.ErrInspectionUnsafe), errors.Is(e, fs.ErrInspectionTimeout), errors.Is(e, fs.ErrInspectionLimit):
+		p.Code = "outcome_unknown"
+		p.Message = e.Error()
+	case errors.Is(e, fs.ErrBusy) && inspection(q):
+		p.Code = "busy"
+		p.Message = "inspection in progress or process exit unconfirmed; keep the reservation"
 	case errors.Is(e, fs.ErrBusy):
 		p.Code = "busy"
 		p.Message = e.Error()
@@ -95,6 +101,8 @@ func response(q fs.Request, v any, e error) reply {
 }
 func socket(c config.Config) string { return filepath.Join(c.Worker.DataDir, "control.sock") }
 
+func inspection(q fs.Request) bool { return q.Op == "attempt inspect" || q.Op == "attempt resolve" }
+
 func call(ctx context.Context, c config.Config, q fs.Request) reply {
 	path := socket(c)
 	for _, check := range []struct {
@@ -114,7 +122,11 @@ func call(ctx context.Context, c config.Config, q fs.Request) reply {
 		return response(q, nil, t.ErrUnavailable)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(8 * time.Second))
+	timeout := 8 * time.Second
+	if inspection(q) {
+		timeout = 70 * time.Second
+	}
+	conn.SetDeadline(time.Now().Add(timeout))
 	var r reply
 	if json.NewEncoder(conn).Encode(q) != nil || json.NewDecoder(io.LimitReader(conn, 16<<20)).Decode(&r) != nil || r.Version != 1 || (!r.OK && r.Error == nil) {
 		if q.Key != "" {
@@ -168,7 +180,12 @@ func serve(ctx context.Context, c config.Config) error {
 			if json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&q) != nil {
 				return
 			}
-			op, done := context.WithTimeout(ctx, 5*time.Second)
+			timeout := 5 * time.Second
+			if inspection(q) {
+				timeout = 60 * time.Second
+				conn.SetDeadline(time.Now().Add(65 * time.Second))
+			}
+			op, done := context.WithTimeout(ctx, timeout)
 			defer done()
 			value, err := w.Local(op, q)
 			json.NewEncoder(conn).Encode(response(q, value, err))

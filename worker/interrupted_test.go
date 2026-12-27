@@ -187,6 +187,39 @@ func checkInterruptedSQLiteLostReply(t *testing.T, guarded, limited bool) {
 	gate.found = true
 	refuse(inspect, ts.ErrUnknown)
 	gate.found = false
+	if limited {
+		path := filepath.Join(a.Workspace, "payload")
+		must(t, os.WriteFile(path, nil, 0600))
+		must(t, os.Truncate(path, 512<<20))
+		scan, cancel := context.WithCancel(ctx)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { _, err := w.Local(scan, inspect); done <- err }()
+		for {
+			w.mu.Lock()
+			scanning := w.inspecting
+			w.mu.Unlock()
+			if scanning {
+				break
+			}
+			select {
+			case <-done:
+				t.Fatal("inspection never released control lock")
+			case <-time.After(time.Millisecond):
+			}
+		}
+		start := time.Now()
+		if !w.Status().Paused {
+			t.Fatal("lost pause")
+		}
+		t.Log("status during 512 MiB inspection", time.Since(start))
+		refuse(inspect, ErrBusy)
+		cancel()
+		if err := <-done; !errors.Is(err, ErrInspectionTimeout) {
+			t.Fatal(err)
+		}
+		must(t, os.Remove(path))
+	}
 	snap, err := w.Local(ctx, inspect)
 	must(t, err)
 	if guarded {
@@ -203,6 +236,14 @@ func checkInterruptedSQLiteLostReply(t *testing.T, guarded, limited bool) {
 	w.durable.Paused = false
 	refuse(resolve, ErrForbidden)
 	w.durable.Paused = true
+	for _, action := range []string{"resume", "pause"} {
+		_, err = w.Apply(Command{ID: action, Actor: "local", Action: action}, true, nil)
+		must(t, err)
+	}
+	refuse(resolve, ts.ErrConflict)
+	snap, err = w.Local(ctx, inspect)
+	must(t, err)
+	resolve.Key = snap.(Object)["proof"].(string)
 	refuse(resolve, ts.ErrUnknown)
 	if adapter.writes != 1 || !adapter.offline {
 		t.Fatal("missing lost response")

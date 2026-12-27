@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,6 +35,8 @@ type attemptJournal interface {
 type interruptionReview struct {
 	Epoch, Proof string
 	At           time.Time
+	Version      int    `json:",omitempty"`
+	Cycle        uint64 `json:",omitempty"`
 }
 
 // A running checkpoint with a lost handle precedes *all* publication.
@@ -66,48 +69,94 @@ func (a attempt) stoppedProcess(ctx context.Context, w *Worker) (int, error) {
 	return pgid, nil
 }
 
-func (a attempt) inspectProcess(ctx context.Context, w *Worker) (Object, error) {
+func (a attempt) checkInterrupted(ctx context.Context, w *Worker) (int, error) {
 	c := a.Claim
 	if !a.lostProcess() || c.WorkerID != w.cfg.Worker.ID || w.supervisor.jobs[c.AttemptID] != nil || w.supervisor.deliveries[c.AttemptID] != nil {
-		return nil, t.ErrState
+		return 0, t.ErrState
 	}
 	b, ok := a.binding(ctx, w)
 	if !ok || !a.Git.matchesBase(b.contractor.Commit) {
-		return nil, ErrForbidden
+		return 0, ErrForbidden
 	}
-	if filepath.Dir(a.Workspace) != w.cfg.Worker.DataDir || !strings.HasPrefix(filepath.Base(a.Workspace), "work-"+c.AttemptID+"-") || Private(a.Workspace, os.ModeDir) != nil {
-		return nil, ErrForbidden
+	if filepath.Clean(a.Workspace) != a.Workspace || filepath.Dir(a.Workspace) != w.cfg.Worker.DataDir || !strings.HasPrefix(filepath.Base(a.Workspace), "work-"+c.AttemptID+"-") || Private(a.Workspace, os.ModeDir) != nil {
+		return 0, ErrForbidden
 	}
 	pgid, err := a.stoppedProcess(ctx, w)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	if _, err := w.ports.Reports.Get(ctx, c.ProjectID, "r"+c.AttemptID); !os.IsNotExist(err) {
-		return nil, t.ErrUnknown
+		return 0, t.ErrUnknown
 	}
 	if _, err := w.ports.Blobs.Stat(ctx, c.ProjectID, "patch-"+c.AttemptID); !os.IsNotExist(err) {
-		return nil, t.ErrUnknown
+		return 0, t.ErrUnknown
 	}
 	if b.gate != nil {
 		journal, ok := b.gate.(attemptJournal)
 		if !ok {
-			return nil, ErrForbidden
+			return 0, ErrForbidden
 		}
 		if found, err := journal.HasAttempt(ctx, c.ProjectID, c.AttemptID); err != nil || found {
-			return nil, t.ErrUnknown
+			return 0, t.ErrUnknown
 		}
 	}
-	seal, err := runner.Fingerprint(a.Workspace)
-	if err != nil || ctx.Err() != nil {
-		return nil, t.ErrUnknown
+	return pgid, nil
+}
+
+var (
+	ErrInspectionTimeout = errors.New("inspection timed out; keep the workspace and reservation, inspect again on idle storage")
+	ErrInspectionLimit   = errors.New("inspection exceeds 100000 entries or depth 128; retain the workspace for manual review")
+	ErrInspectionUnsafe  = errors.New("workspace unreadable, changed, linked or foreign-owned; preserve it and verify ownership before inspecting again")
+)
+
+// Caller holds mu. Only the filesystem walk runs unlocked. Revalidate the
+// checkpoint, operator pause, launch guard and publication evidence afterwards.
+func (a *attempt) inspectProcess(ctx context.Context, w *Worker) (Object, error) {
+	pgid, err := a.checkInterrupted(ctx, w)
+	if err != nil {
+		return nil, err
 	}
+	before, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	path, cycle := a.Workspace, w.pauseCycle
+	w.mu.Unlock()
+	scan, err := runner.InspectWorkspace(ctx, path)
+	w.mu.Lock()
+	switch {
+	case ctx.Err() != nil:
+		return nil, ErrInspectionTimeout
+	case errors.Is(err, runner.ErrInspectionLimit):
+		return nil, ErrInspectionLimit
+	case err != nil:
+		return nil, ErrInspectionUnsafe
+	}
+	after, err := json.Marshal(a)
+	if w.fault != nil || w.stopping || !w.durable.Paused || cycle != w.pauseCycle || err != nil || string(before) != string(after) {
+		return nil, t.ErrConflict
+	}
+	current, err := a.checkInterrupted(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	if current != pgid {
+		return nil, t.ErrConflict
+	}
+	snapshot := *a
 	epoch := w.epoch
-	if a.Recovery != nil {
-		epoch = a.Recovery.Epoch
-	}
 	pending := a.Recovery != nil
-	a.Recovery = nil
-	data, err := json.Marshal([]any{"interrupted-v1", w.durable.Authority, epoch, a, pgid, seal})
+	legacy := false
+	if pending {
+		epoch, cycle = a.Recovery.Epoch, a.Recovery.Cycle
+		legacy = a.Recovery.Version == 0
+	}
+	snapshot.Recovery = nil
+	evidence := []any{"interrupted-v1", w.durable.Authority, epoch, snapshot, pgid, scan.SHA256}
+	if !legacy {
+		evidence = append(evidence, scan.Identity, cycle)
+	}
+	data, err := json.Marshal(evidence)
 	if err != nil {
 		return nil, err
 	}
@@ -118,12 +167,15 @@ func (a attempt) inspectProcess(ctx context.Context, w *Worker) (Object, error) 
 	} else {
 		view["processGroup"] = pgid
 	}
-	view["workspace"], view["workspaceSHA256"] = a.Workspace, seal
+	view["workspace"], view["workspaceSHA256"] = a.Workspace, scan.SHA256
+	view["workspaceFiles"], view["workspaceBytes"] = scan.Files, scan.Bytes
+	view["externalEffects"] = "unknown"
+	view["nextAction"] = "verify external effects before confirming failure; do not retry"
 	view["baseCommit"], view["resolutionPending"] = a.Git.Commit, pending
 	return view, nil
 }
 
-// Caller holds w.mu through the operator decision. No tick or restart
+// Serialize inspections and decisions, including the unlocked walks. No tick or restart
 // submits this command. A pending decision can only resume with its proof.
 func (a *attempt) reconcileInterrupted(ctx context.Context, w *Worker, q Request) (Object, error) {
 	svc, ok := w.provisioner.execution.(interruptedRecovery)
@@ -134,6 +186,13 @@ func (a *attempt) reconcileInterrupted(ctx context.Context, w *Worker, q Request
 	if a.Stage == "closed" && a.Recovery != nil && (!resolve || q.Key == a.Recovery.Proof) {
 		return a.view(), nil
 	}
+	if w.inspecting {
+		return nil, ErrBusy
+	}
+	w.inspecting = true
+	defer func() { w.inspecting = false }()
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
 	view, err := a.inspectProcess(ctx, w)
 	if err != nil {
 		return nil, err
@@ -163,7 +222,7 @@ func (a *attempt) reconcileInterrupted(ctx context.Context, w *Worker, q Request
 		return view, nil
 	}
 	if a.Recovery == nil {
-		a.Recovery = &interruptionReview{Epoch: w.epoch, Proof: proof, At: time.Now().UTC()}
+		a.Recovery = &interruptionReview{Version: 2, Cycle: w.pauseCycle, Epoch: w.epoch, Proof: proof, At: time.Now().UTC()}
 		if err := w.save(); err != nil {
 			return nil, t.ErrUnknown
 		}

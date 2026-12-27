@@ -164,6 +164,9 @@ func (w *Worker) Apply(c Command, allowed bool, accepted func(Result)) (Result, 
 		} else if c.Action == "stop" {
 			w.stopping = true
 		} else {
+			if w.durable.Paused && c.Action == "resume" {
+				w.pauseCycle++
+			}
 			w.durable.Paused = c.Action == "pause"
 			w.provisioner.next = time.Time{}
 		}
