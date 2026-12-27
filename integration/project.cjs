@@ -35,6 +35,7 @@ async function browserRun(page) {
   await page.goto(origin)
   await btn('Подключения').click()
   await btn('Добавить подключение').click()
+  await btn('Профиль без каталога').click()
   for (const [name, value] of [
     ['Название', 'Local test'],
     ['Идентификатор', 'local'],

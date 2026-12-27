@@ -9,6 +9,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"regexp"
+
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,58 +54,101 @@ func (c Connection) probe(ctx context.Context, key string) string {
 }
 
 func (c Connection) probeCatalog(ctx context.Context, key string, cl *http.Client) string {
+	models, detail := c.catalog(ctx, key, cl)
+	if detail != "" {
+		return detail
+	}
+	if _, ok := models[c.Model]; ok {
+		return "model_listed"
+	}
+	return "model_not_listed"
+}
+
+var sensitiveModel = regexp.MustCompile(`(?i)^(sk-|nvapi-|sb_secret_|gh[pousr]_|github_pat_|AKIA|eyJ[A-Za-z0-9_-]+\.)`)
+
+// Never follow provider-supplied URLs. A partial response must not replace a pool.
+func (c Connection) catalog(ctx context.Context, key string, cl *http.Client) (map[string]ModelInfo, string) {
 	path := "/models"
 	if c.Format == Messages {
 		path = "/v1/models"
 	}
+	models := map[string]ModelInfo{}
+	cursor := ""
+	for page := 0; page < 32; page++ {
+		endpoint := c.BaseURL + path
+		if cursor != "" {
+			endpoint += "?after_id=" + url.QueryEscape(cursor)
+		}
+		body, detail := c.catalogPage(ctx, key, cl, endpoint)
+		if detail != "" {
+			return nil, detail
+		}
+		for _, m := range body.Data {
+			if !modelRE.MatchString(m.ID) || sensitiveModel.MatchString(m.ID) || m.ID == key || len(key) >= 8 && strings.Contains(m.ID, key) {
+				return nil, "invalid_catalog"
+			}
+			models[m.ID] = m.info(key)
+			if len(models) > 5000 {
+				return nil, "invalid_catalog"
+			}
+		}
+		if !body.HasMore {
+			return models, ""
+		}
+		if c.Format != Messages || body.LastID == cursor || len(body.Data) == 0 || body.LastID != body.Data[len(body.Data)-1].ID {
+			return nil, "invalid_catalog"
+		}
+		cursor = body.LastID
+	}
+	return nil, "invalid_catalog"
+}
+
+type catalogPage struct {
+	Data    []catalogModel `json:"data"`
+	HasMore bool           `json:"has_more"`
+	LastID  string         `json:"last_id"`
+}
+
+func (c Connection) catalogPage(ctx context.Context, key string, cl *http.Client, endpoint string) (catalogPage, string) {
+	var body catalogPage
 	for i := 0; i < 2; i++ {
 		if i > 0 {
 			select {
 			case <-time.After(150 * time.Millisecond):
 			case <-ctx.Done():
-				return "unreachable"
+				return body, "unreachable"
 			}
 		}
-		r, e := http.NewRequestWithContext(ctx, "GET", c.BaseURL+path, nil)
+		r, e := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 		if e != nil {
-			return "invalid_url"
+			return body, "invalid_url"
 		}
 		auth(r, c, key)
 		resp, e := cl.Do(r)
 		if e != nil {
 			continue
 		}
-		b, e := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		b, e := io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))
 		resp.Body.Close()
 		switch resp.StatusCode {
 		case 401, 403:
-			return "denied"
+			return body, "denied"
 		case 429:
-			return "rate_limited"
+			return body, "rate_limited"
 		case 404, 405:
-			return "catalog_unsupported"
+			return body, "catalog_unsupported"
 		case 502, 503, 504:
 			continue
 		case 200:
-			var body struct {
-				Data []struct {
-					ID string `json:"id"`
-				} `json:"data"`
+			if e != nil || len(b) > 8<<20 || json.Unmarshal(b, &body) != nil || body.Data == nil {
+				return body, "invalid_catalog"
 			}
-			if e != nil || json.Unmarshal(b, &body) != nil || body.Data == nil {
-				return "invalid_catalog"
-			}
-			for _, m := range body.Data {
-				if m.ID == c.Model {
-					return "model_listed"
-				}
-			}
-			return "model_not_listed"
+			return body, ""
 		default:
-			return "catalog_error"
+			return body, "catalog_error"
 		}
 	}
-	return "unreachable"
+	return body, "unreachable"
 }
 
 // Observation intentionally contains no prompts, output, headers or URLs.

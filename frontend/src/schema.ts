@@ -22,6 +22,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/gateways": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listGateways"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gateways/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveGateway"];
+        post?: never;
+        delete: operations["deleteGateway"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gateways/{connectionId}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["syncGateway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model-matrix": {
         parameters: {
             query?: never;
@@ -81,6 +129,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["testConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{connectionId}/diagnose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Explicitly spend at most one generation with a fixed prompt and a 16 token output limit. */
+        post: operations["diagnoseModel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -446,7 +511,16 @@ export interface components {
         ModelMatrix: {
             items: components["schemas"]["ModelMatrixItem"][];
         };
+        Diagnostic: {
+            /** @enum {string} */
+            status: "success" | "error" | "unknown";
+            http: number;
+            latencyMs: number;
+            /** Format: date-time */
+            observedAt: string;
+        };
         ModelMatrixItem: {
+            diagnostic?: components["schemas"]["Diagnostic"];
             connectionId: string;
             model: string;
             harnesses: string[];
@@ -460,7 +534,15 @@ export interface components {
             /** @description Latest wire outcome per harness on this connection revision. No task or quality assessment. */
             inference?: components["schemas"]["InferenceObservation"][];
         };
+        PoolStats: {
+            calls: number;
+            errors: number;
+            unknown: number;
+            outputTokens: number | null;
+            ttftP95Ms: number | null;
+        };
         InferenceObservation: {
+            stats?: components["schemas"]["PoolStats"];
             harness: string;
             /** @enum {string} */
             status: "success" | "error" | "unknown";
@@ -477,6 +559,49 @@ export interface components {
              */
             retryAfter: string | null;
         };
+        /** @description Supply an API key or bound environment reference on creation. Omit both to retain the credential for the unchanged endpoint. */
+        GatewayInput: {
+            name: string;
+            /** @enum {string} */
+            format: "openai-chat" | "openai-responses" | "anthropic-messages";
+            baseUrl: string;
+            enabled: boolean;
+            apiKey?: string;
+            keyRef?: string;
+            /** @description Existing connection IDs and revisions to include in this subscription. */
+            adopt?: {
+                [key: string]: number;
+            };
+        };
+        Gateway: {
+            name: string;
+            /** @enum {string} */
+            format: "openai-chat" | "openai-responses" | "anthropic-messages";
+            baseUrl: string;
+            enabled: boolean;
+            id: string;
+            revision: number;
+            keyRef: string;
+            count: number;
+            /** Format: date-time */
+            checkedAt: string;
+            detail: components["schemas"]["CatalogDetail"];
+        };
+        /** @enum {string} */
+        CatalogDetail: "listed" | "saved" | "deleted" | "denied" | "egress_denied" | "rate_limited" | "unreachable" | "invalid_catalog" | "catalog_error" | "catalog_unsupported" | "missing_key_or_binding" | "invalid_url";
+        GatewayResult: {
+            detail: components["schemas"]["CatalogDetail"];
+            gateway?: components["schemas"]["Gateway"];
+        };
+        GatewayPage: {
+            items: components["schemas"]["Gateway"][];
+        };
+        ModelInfo: {
+            owner?: string;
+            contextTokens?: number;
+            outputTokens?: number;
+            created?: number;
+        };
         ConnectionFields: {
             name: string;
             /** @enum {string} */
@@ -488,6 +613,8 @@ export interface components {
             revision: number;
         };
         Connection: {
+            gatewayId?: string;
+            info?: components["schemas"]["ModelInfo"];
             id: string;
             name: string;
             /** @enum {string} */
@@ -829,6 +956,112 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listGateways: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gateway configuration or catalog receipt. Catalog reads never send prompts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveGateway: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewayInput"];
+            };
+        };
+        responses: {
+            /** @description Gateway configuration or catalog receipt. Catalog reads never send prompts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteGateway: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gateway configuration or catalog receipt. Catalog reads never send prompts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    syncGateway: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Gateway configuration or catalog receipt. Catalog reads never send prompts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getModelMatrix: {
         parameters: {
             query?: never;
@@ -973,6 +1206,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProbeResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    diagnoseModel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Diagnostic"];
                 };
             };
             /** @description Error */

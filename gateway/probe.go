@@ -62,7 +62,7 @@ func (l *Library) TestOnce(ctx context.Context, actor, key, id string, revision 
 	if err != sql.ErrNoRows {
 		return Probe{}, err
 	}
-	c, err := getConnection(ctx, tx, id)
+	c, err := l.getConnection(ctx, tx, id)
 	if err != nil {
 		return Probe{}, err
 	}

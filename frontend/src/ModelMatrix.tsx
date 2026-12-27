@@ -1,3 +1,4 @@
+import { TestResult, ModelDetails, WireStats } from './Gateways'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, FlaskConical, Minus, RefreshCw, Search, Table2 } from 'lucide-react'
@@ -58,6 +59,7 @@ function Calls({ calls }: Pick<ReturnType<typeof routeView>, 'calls'>) {
           <b>{harnessName(call.harness)}</b> <strong data-color={color}>{label}</strong>
         </div>
         <LocalTime value={call.observedAt} />
+        <WireStats stats={call.stats} />
         {call.reason && <p>{inferenceReasons[call.reason]}</p>}
         {call.status === 'unknown' && (
           <p>Перед повтором сверьте сессию, изменения файлов и внешние действия инструментов.</p>
@@ -116,18 +118,29 @@ export function ModelMatrix() {
   const harnesses = Array.from(
     new Set([...Object.keys(harnessNames), ...rows.flatMap((row) => row.harnesses)]),
   )
+  const byId = new Map((library.error ? [] : (library.data ?? [])).map((item) => [item.id, item]))
+  const [collapsed, collapse] = useState<string[]>([])
   const visible = rows
     .filter(
       (row) =>
         (!cli || row.harnesses.includes(cli)) &&
         (!status || row.status === status) &&
-        [row.connectionId, row.model].some((value) =>
-          value.toLowerCase().includes(text.trim().toLowerCase()),
-        ),
+        [
+          row.connectionId,
+          row.model,
+          byId.get(row.connectionId)?.name ?? '',
+          byId.get(row.connectionId)?.info?.owner ?? '',
+        ].some((value) => value.toLowerCase().includes(text.trim().toLowerCase())),
     )
     .map((row) => routeView(row, cli, now))
     .filter((view) => !outcome || (outcome === 'success' ? view.successful : view.excluded))
     .sort((a, b) => a.priority - b.priority || b.lastSuccess - a.lastSuccess)
+  const groups = new Map<string, typeof visible>()
+  for (const view of visible) {
+    const key = byId.get(view.row.connectionId)?.gatewayId ?? ''
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(view)
+  }
   function refresh() {
     void matrix.refetch()
     void library.refetch()
@@ -215,9 +228,9 @@ export function ModelMatrix() {
       ) : (
         <>
           <p className={c.legend}>
-            Сначала идут подключения с успешным вызовом выбранного CLI, от новых к старым. Исключённые и
-            выключенные — в конце. Сортировка не меняет маршруты. Время местное. Последний вызов
-            относится к подключению и CLI без привязки к задаче.
+            В каждой группе сначала идут подключения с успешным вызовом выбранного CLI, от новых к
+            старым. Исключённые и выключенные — в конце. Сортировка не меняет маршруты. Время местное.
+            Последний вызов относится к подключению и CLI без привязки к задаче.
           </p>
           {library.error && <ErrorBox error={library.error} retry={library.refetch} />}
           <div className={c.matrix}>
@@ -230,56 +243,106 @@ export function ModelMatrix() {
                   <th scope="col">Последний вызов модели по CLI</th>
                 </tr>
               </thead>
-              <tbody>
-                {visible.map(({ row, calls }) => {
-                  const item = library.error
-                    ? undefined
-                    : library.data?.find((x) => x.id === row.connectionId && x.model === row.model)
-                  return (
-                    <tr key={JSON.stringify([row.connectionId, row.model])}>
-                      <th scope="row">
-                        {row.model}
-                        <code>{row.connectionId}</code>
-                        <small>{row.enabled ? 'Подключение включено' : 'Подключение выключено'}</small>
-                      </th>
-                      <td className={c.compatible}>
-                        <span className={c.mobileTitle}>Совместимость</span>
-                        <div>
-                          {harnesses.map((h) => {
-                            const supported = row.harnesses.includes(h)
-                            const Icon = supported ? Check : Minus
-                            return (
-                              <span key={h} data-selected={h === cli}>
-                                <span>{harnessName(h)}</span>
-                                <Icon
-                                  role="img"
-                                  aria-label={supported ? 'Совместимо' : 'Несовместимо'}
-                                  data-color={supported ? 'green' : 'muted'}
-                                />
-                              </span>
-                            )
-                          })}
-                        </div>
-                      </td>
-                      <td className={c.catalog}>
-                        <span className={c.mobileTitle}>Каталог и время проверки</span>
-                        <Catalog row={row} />
-                        <div className={c.probe}>
-                          {library.isPending ? (
-                            <Loading />
-                          ) : (
-                            <Probe key={item?.revision} item={item} detail={row.detail} />
-                          )}
-                        </div>
-                      </td>
-                      <td className={c.inference}>
-                        <span className={c.mobileTitle}>Последний вызов модели по CLI</span>
-                        <Calls calls={calls} />
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
+              {[...groups].map(([group, entries]) => {
+                const first = byId.get(entries[0].row.connectionId)
+                const hidden = collapsed.includes(group) && !text
+                return (
+                  <tbody key={group} className={group ? c.grouped : undefined}>
+                    {group && (
+                      <tr className={c.groupTitle}>
+                        <th colSpan={4} scope="rowgroup">
+                          <button
+                            aria-expanded={!hidden}
+                            onClick={() => {
+                              if (text) search('')
+                              collapse(
+                                hidden ? collapsed.filter((x) => x !== group) : [...collapsed, group],
+                              )
+                            }}
+                          >
+                            {hidden ? '▸' : '▾'} {first?.name} · {entries.length} · {first?.baseUrl}
+                          </button>
+                        </th>
+                      </tr>
+                    )}
+                    {!hidden &&
+                      entries.map(({ row, calls }) => {
+                        const found = byId.get(row.connectionId)
+                        const item = found?.model === row.model ? found : undefined
+                        return (
+                          <tr key={JSON.stringify([row.connectionId, row.model])}>
+                            <th scope="row">
+                              {item?.gatewayId ? (
+                                <>
+                                  <ModelDetails item={item} />
+                                  <small>
+                                    Контекст / выход · {item.info?.contextTokens ?? '—'} /{' '}
+                                    {item.info?.outputTokens ?? '—'}
+                                  </small>
+                                </>
+                              ) : (
+                                <>
+                                  {row.model}
+                                  <code>{row.connectionId}</code>
+                                </>
+                              )}
+                              <small>
+                                {row.enabled ? 'Подключение включено' : 'Подключение выключено'}
+                              </small>
+                            </th>
+                            <td className={c.compatible}>
+                              <span className={c.mobileTitle}>Совместимость</span>
+                              <div>
+                                {(group ? row.harnesses : harnesses).map((h) => {
+                                  const supported = row.harnesses.includes(h)
+                                  const Icon = supported ? Check : Minus
+                                  return (
+                                    <span key={h} data-selected={h === cli}>
+                                      <span>{harnessName(h)}</span>
+                                      <Icon
+                                        role="img"
+                                        aria-label={supported ? 'Совместимо' : 'Несовместимо'}
+                                        data-color={supported ? 'green' : 'muted'}
+                                      />
+                                    </span>
+                                  )
+                                })}
+                              </div>
+                            </td>
+                            <td className={c.catalog}>
+                              <span className={c.mobileTitle}>Каталог и время проверки</span>
+                              {group ? (
+                                <>
+                                  <strong title={row.detail} data-color={catalogStates[row.status][1]}>
+                                    {catalogStates[row.status][0]}
+                                  </strong>
+                                  {row.observedAt && <LocalTime value={row.observedAt} />}
+                                  <small>Тест генерации</small>
+                                  <TestResult value={row.diagnostic} />
+                                </>
+                              ) : (
+                                <>
+                                  <Catalog row={row} />
+                                  <div className={c.probe}>
+                                    {library.isPending ? (
+                                      <Loading />
+                                    ) : (
+                                      <Probe key={item?.revision} item={item} detail={row.detail} />
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                            </td>
+                            <td className={c.inference}>
+                              <span className={c.mobileTitle}>Последний вызов модели по CLI</span>
+                              <Calls calls={calls} />
+                            </td>
+                          </tr>
+                        )
+                      })}
+                  </tbody>
+                )
+              })}
             </table>
           </div>
         </>

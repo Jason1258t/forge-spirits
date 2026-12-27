@@ -34,7 +34,7 @@ async function open(page: Page) {
     if (path.startsWith('/model-matrix') || path.endsWith('/test')) return r.fallback()
     expect(r.request().method()).toBe('GET')
     if (path === '/connections') return r.fulfill({ json: { items: [profile] } })
-    expect(['/workers', '/projects', '/routes']).toContain(path)
+    expect(['/workers', '/projects', '/routes', '/gateways']).toContain(path)
     return r.fulfill({ json: { items: [], nextCursor: null } })
   })
   await page.goto(api)

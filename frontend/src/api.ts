@@ -22,7 +22,11 @@ export const http: Transport = {
       credentials: 'same-origin',
       redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(path === '/repository-profiles' && write ? 30000 : policy.timeout),
+      signal: AbortSignal.timeout(
+        (path === '/repository-profiles' || path.endsWith('/diagnose')) && write
+          ? 30000
+          : policy.timeout,
+      ),
       method: write?.method,
       body: JSON.stringify(write?.body),
       headers: {
@@ -247,6 +251,43 @@ export const api = {
         if (result !== undefined) throw new Error('Удаление маршрута не подтверждено')
       },
     ),
+  diagnose: (item: Connection) =>
+    send<S['Diagnostic']>(
+      '/connections/' + id(item.id) + '/diagnose',
+      { method: 'POST', body: { revision: item.revision } },
+      undefined,
+      (result) => {
+        if (
+          !result ||
+          !['success', 'error', 'unknown'].includes(result.status) ||
+          !Number.isInteger(result.http)
+        )
+          throw new Error('Нет подтверждения диагностики')
+      },
+    ),
+  gateways: async () => (await read<S['GatewayPage']>('/gateways')).items,
+  changeGateway: (gatewayId: string, revision: number, input?: S['GatewayInput'] | 'delete') => {
+    const path = '/gateways/' + id(gatewayId)
+    return send<S['GatewayResult']>(
+      input ? path : path + '/sync',
+      input === 'delete'
+        ? { method: 'DELETE', revision: String(revision) }
+        : input
+          ? { method: 'PUT', body: input, revision: String(revision) }
+          : { method: 'POST', body: { revision } },
+      undefined,
+      (result) => {
+        if (
+          !result?.detail ||
+          (input === 'delete'
+            ? result.detail !== 'deleted'
+            : (result.detail === 'listed' || result.gateway) &&
+              (result.gateway?.id !== gatewayId || result.gateway.revision !== revision + 1))
+        )
+          throw new Error('Нет подтверждения изменения шлюза')
+      },
+    )
+  },
   getModelMatrix: async () => modelEntries(await read<S['ModelMatrix']>('/model-matrix')),
   connections: async () => (await read<{ items: Connection[] }>('/connections')).items.map(connection),
   analytics: async () => {

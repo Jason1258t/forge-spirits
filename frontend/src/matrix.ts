@@ -76,6 +76,12 @@ export function modelEntries(page: { items: ModelEntry[] }) {
         text(item.detail) &&
         Array.from(item.detail).length <= 256 &&
         timestamp(item.observedAt) &&
+        (!item.diagnostic ||
+          (Object.hasOwn(inferenceStates, item.diagnostic.status) &&
+            Number.isSafeInteger(item.diagnostic.http) &&
+            Number.isSafeInteger(item.diagnostic.latencyMs) &&
+            item.diagnostic.observedAt !== null &&
+            timestamp(item.diagnostic.observedAt))) &&
         validInference(item.inference),
     )
   )

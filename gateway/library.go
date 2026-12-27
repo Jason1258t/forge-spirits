@@ -33,6 +33,7 @@ var (
 	ErrMissing  = errors.New("connection not found")
 	ErrKey      = errors.New("missing key or base URL binding")
 	idRE        = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+	localRef    = regexp.MustCompile("^local:[a-f0-9]{32}$")
 	refRE       = regexp.MustCompile("^env:[A-Za-z_][A-Za-z0-9_]{0,95}$")
 	modelRE     = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_./:+@~-]{0,199}$")
 )
@@ -47,7 +48,10 @@ type Fields struct {
 	Revision int64  `json:"revision"`
 }
 type Connection struct {
-	ID string `json:"id"`
+	Info      *ModelInfo `json:"info,omitempty"`
+	GatewayID string     `json:"gatewayId,omitempty"`
+	keyDir    string
+	ID        string `json:"id"`
 	Fields
 	Harnesses []string `json:"harnesses"`
 }
@@ -74,7 +78,7 @@ func (c Connection) validate() error {
 	if (c.Format == Messages) == strings.HasSuffix(u.Path, "/v1") {
 		return ErrInvalid
 	}
-	if !idRE.MatchString(c.ID) || len(c.Name) > 128 || strings.TrimSpace(c.Name) == "" || strings.ContainsAny(c.Name, "\r\n\x00") || len(Supported(c.Format)) == 0 || !refRE.MatchString(c.KeyRef) || !modelRE.MatchString(c.Model) || c.Revision < 0 {
+	if !idRE.MatchString(c.ID) || len(c.Name) > 128 || strings.TrimSpace(c.Name) == "" || strings.ContainsAny(c.Name, "\r\n\x00") || len(Supported(c.Format)) == 0 || !(refRE.MatchString(c.KeyRef) || localRef.MatchString(c.KeyRef) && c.GatewayID != "") || !modelRE.MatchString(c.Model) || c.Revision < 0 {
 		return ErrInvalid
 	}
 	return nil
@@ -84,6 +88,13 @@ func (c Connection) validate() error {
 func (c Connection) key() (string, error) {
 	if c.validate() != nil {
 		return "", ErrInvalid
+	}
+	if localRef.MatchString(c.KeyRef) {
+		k := privateKey(c.keyPath())
+		if !validKey(k) {
+			return "", ErrKey
+		}
+		return k, nil
 	}
 	name := strings.TrimPrefix(c.KeyRef, "env:")
 	if strings.TrimRight(os.Getenv(name+"_BASE_URL"), "/") != c.BaseURL {
@@ -96,13 +107,20 @@ func (c Connection) key() (string, error) {
 		}
 		k = privateKey(path)
 	}
-	if k == "" || len(k) > 8192 || strings.IndexFunc(k, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+	if !validKey(k) {
 		return "", ErrKey
 	}
 	return k, nil
 }
 
-type Library struct{ db *sql.DB }
+func validKey(k string) bool {
+	return k != "" && len(k) <= 8192 && strings.IndexFunc(k, func(r rune) bool { return r < 33 || r > 126 }) < 0
+}
+
+type Library struct {
+	db     *sql.DB
+	keyDir string
+}
 
 func Open(path string) (*Library, error) {
 	p, e := filepath.Abs(path)
@@ -125,7 +143,9 @@ func Open(path string) (*Library, error) {
 		return nil, e
 	}
 	db.SetMaxOpenConns(1)
-	_, e = db.Exec(`create table if not exists fs_connections (id text primary key, revision integer not null, data blob);
+	_, e = db.Exec(poolStatsSchema + `create table if not exists fs_connections (id text primary key, revision integer not null, data blob);
+ create table if not exists fs_diagnostics(id text primary key, revision integer not null,op text not null,result blob not null);
+ create table if not exists fs_gateways (id text primary key, binding text unique not null, data blob not null);
  create table if not exists fs_routes (id text primary key, revision integer not null, data blob, pins blob);
  create table if not exists fs_changes (actor text, key text, intent text not null,result blob not null, primary key(actor,key));
  create table if not exists fs_inference (
@@ -138,7 +158,7 @@ func Open(path string) (*Library, error) {
 		db.Close()
 		return nil, e
 	}
-	return &Library{db}, nil
+	return &Library{db, p + ".keys"}, nil
 }
 func (l *Library) Close() error { return l.db.Close() }
 func decode(b []byte) (Connection, error) {
@@ -150,7 +170,12 @@ func decode(b []byte) (Connection, error) {
 	return c, nil
 }
 func (l *Library) List(ctx context.Context) ([]Connection, error) {
-	rows, e := l.db.QueryContext(ctx, "SELECT data FROM fs_connections WHERE data IS NOT NULL ORDER BY id")
+	return l.list(ctx, l.db)
+}
+func (l *Library) list(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) ([]Connection, error) {
+	rows, e := db.QueryContext(ctx, "SELECT data FROM fs_connections WHERE data IS NOT NULL ORDER BY id")
 	if e != nil {
 		return nil, e
 	}
@@ -165,15 +190,16 @@ func (l *Library) List(ctx context.Context) ([]Connection, error) {
 		if e != nil {
 			return nil, e
 		}
+		c.keyDir = l.keyDir
 		items = append(items, c)
 	}
 	return items, rows.Err()
 }
 func (l *Library) Get(ctx context.Context, id string) (Connection, error) {
-	return getConnection(ctx, l.db, id)
+	return l.getConnection(ctx, l.db, id)
 }
 
-func getConnection(ctx context.Context, db querier, id string) (Connection, error) {
+func (l *Library) getConnection(ctx context.Context, db querier, id string) (Connection, error) {
 	var data []byte
 	e := db.QueryRowContext(ctx, "SELECT data FROM fs_connections WHERE id=? AND data IS NOT NULL", id).Scan(&data)
 	if e == sql.ErrNoRows {
@@ -182,7 +208,9 @@ func getConnection(ctx context.Context, db querier, id string) (Connection, erro
 	if e != nil {
 		return Connection{}, e
 	}
-	return decode(data)
+	c, e := decode(data)
+	c.keyDir = l.keyDir
+	return c, e
 }
 
 // Change applies a compare-and-swap. Deleted IDs retain their revision to fence stale clients.
@@ -218,6 +246,15 @@ func (l *Library) Change(ctx context.Context, actor, key, id string, in Fields, 
 	e = tx.QueryRowContext(ctx, "SELECT revision,data IS NOT NULL FROM fs_connections WHERE id=?", id).Scan(&rev, &exists)
 	if e != nil && e != sql.ErrNoRows {
 		return c, e
+	}
+	if exists {
+		current, err := l.getConnection(ctx, tx, id)
+		if err != nil {
+			return c, err
+		}
+		if current.GatewayID != "" {
+			return c, ErrConflict
+		}
 	}
 	if !exists && del {
 		return c, ErrMissing

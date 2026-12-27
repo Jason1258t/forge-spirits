@@ -121,6 +121,14 @@ for extra in ({"state": "starting"}, {"deliveryBranch": "main"}, {"commit": "f" 
 for extra in ({"routes": ["writer", "writer"]}, {"checks": ["run me"]}, {"name": ""}):
     check(model("RepositoryProfilePage"), {**page, "environments": [{**page["environments"][0], **extra}]}, False)
 
+provider = dict(name="Primary", format="openai-chat", baseUrl="https://example.org/v1", enabled=True)
+check(model("GatewayInput"), dict(provider, apiKey="fixture"))
+check(model("GatewayInput"), dict(provider, keyRef="env:KEY", adopt={"old": 1}))
+for extra in (dict(model="one"), dict(apiKey="fixture", keyRef="env:KEY"), dict(keyRef="local:x"), dict(apiKey="")):
+    check(model("GatewayInput"), dict(provider, **extra), False)
+saved = dict(provider, keyRef="local:" + "f"*32, revision=1, id="a", count=30, detail="listed", checkedAt="2026-12-27T00:00:00Z")
+check(model("Gateway"), saved)
+check(model("Gateway"), dict(saved, apiKey="fixture"), False)
 matrix = api["paths"]["/model-matrix"]
 assert set(matrix) == {"get"} and matrix["get"]["operationId"] == "getModelMatrix"
 item = example["ModelMatrix"]["items"][0].copy()

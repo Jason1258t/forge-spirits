@@ -3,6 +3,7 @@ import type { Connection } from '../src/library'
 const nav = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).click()
 async function create(p: Page) {
   await nav(p, 'Добавить подключение')
+  if (new URL(p.url()).port === '5189') await nav(p, 'Профиль без каталога')
   await p.getByLabel('Название', { exact: true }).fill('Локальный шлюз')
   await p.getByLabel('Идентификатор').fill('local')
   await p.getByLabel('Модель', { exact: true }).fill('test-model')

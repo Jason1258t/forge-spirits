@@ -63,20 +63,15 @@ func (l *Library) Routes(ctx context.Context) ([]Route, error) {
 	return out, rows.Err()
 }
 
-func (r Route) targets(ctx context.Context, tx *sql.Tx) ([]Connection, []byte, error) {
+func (r Route) targets(ctx context.Context, tx *sql.Tx, l *Library) ([]Connection, []byte, error) {
 	out := make([]Connection, 0, len(r.Connections))
 	h := sha256.New()
 	for _, id := range r.Connections {
-		var data []byte
-		e := tx.QueryRowContext(ctx, "SELECT data FROM fs_connections WHERE id=? AND data IS NOT NULL", id).Scan(&data)
-		if e == sql.ErrNoRows {
-			return nil, nil, ErrMissing
-		}
+		c, e := l.getConnection(ctx, tx, id)
 		if e != nil {
 			return nil, nil, e
 		}
-		c, e := decode(data)
-		if e != nil || c.ID != id || !slices.Contains(c.Harnesses, r.Harness) || (r.FallbackOnLimit && len(out) > 0 && out[0].Format != c.Format) {
+		if c.ID != id || !slices.Contains(c.Harnesses, r.Harness) || (r.FallbackOnLimit && len(out) > 0 && out[0].Format != c.Format) {
 			return nil, nil, ErrRoute
 		}
 		out = append(out, c)
@@ -130,7 +125,7 @@ func (l *Library) ChangeRoute(ctx context.Context, actor, key string, r Route, d
 	result, _ = json.Marshal(r)
 	var data, pins []byte
 	if !del {
-		_, pins, e = r.targets(ctx, tx)
+		_, pins, e = r.targets(ctx, tx, l)
 		if e != nil {
 			return Route{}, e
 		}
@@ -229,7 +224,7 @@ func (l *Library) resolveRoute(ctx context.Context, id string, all bool) (Route,
 	if json.Unmarshal(data, &r) != nil || !r.valid() || r.ID != id {
 		return Route{}, nil, ErrRoute
 	}
-	targets, current, e := r.targets(ctx, tx)
+	targets, current, e := r.targets(ctx, tx, l)
 	if e == ErrMissing || e == ErrRoute {
 		return Route{}, nil, ErrChanged
 	}

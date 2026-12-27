@@ -44,7 +44,7 @@ async function library(page: Page) {
   await page.route('**/api/v1/**', (r) => {
     const path = new URL(r.request().url()).pathname.slice(7)
     if (path === '/connections') return r.fulfill({ json: { items } })
-    expect(['/workers', '/projects']).toContain(path)
+    expect(['/workers', '/projects', '/gateways']).toContain(path)
     return r.fulfill({ json: { items: [], nextCursor: null } })
   })
 }

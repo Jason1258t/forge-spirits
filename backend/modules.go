@@ -108,6 +108,30 @@ func (q *request) modules() (any, error) {
 	var out any
 	var err error
 	switch q.Operation {
+	case "listGateways":
+		items, e := m.Library.Gateways(q)
+		if e != nil {
+			return nil, ts.ErrUnavailable
+		}
+		items = slices.DeleteFunc(items, func(g gateway.Gateway) bool { return !q.allowed(Access{Operation: q.Operation, Connection: g.ID}) })
+		out = object{"items": items}
+	case "saveGateway", "syncGateway", "deleteGateway":
+		var input *gateway.GatewayInput
+		rev := int64(q.rev)
+		if q.Operation == "saveGateway" {
+			input = new(gateway.GatewayInput)
+			if json.Unmarshal(encode(q.body), input) != nil {
+				return nil, invalid
+			}
+			for id := range input.Adopt {
+				if !q.allowed(Access{Operation: "saveConnection", Connection: id}) || !q.allowed(Access{Operation: "deleteConnection", Connection: id}) {
+					return nil, denied
+				}
+			}
+		} else if q.Operation == "syncGateway" {
+			rev = int64(q.body["revision"].(float64))
+		}
+		out, err = m.Library.ChangeGateway(q, q.actor, q.key, q.Connection, rev, input, q.Operation == "deleteGateway")
 	case "listRoutes":
 		items, e := m.Library.Routes(q)
 		if e != nil {
@@ -146,6 +170,8 @@ func (q *request) modules() (any, error) {
 			return !q.allowed(Access{Operation: q.Operation, Connection: c.ID})
 		})
 		out = object{"items": items}
+	case "diagnoseModel":
+		out, err = m.Library.Diagnose(q, q.actor, q.key, q.Connection, int64(q.body["revision"].(float64)))
 	case "testConnection":
 		out, err = m.Library.TestOnce(q, q.actor, q.key, q.Connection, int64(q.body["revision"].(float64)))
 	case "saveConnection", "deleteConnection":

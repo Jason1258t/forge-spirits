@@ -1,15 +1,13 @@
+import { GatewayEditor, GatewayGroup, matchesGateway, type Draft } from './Gateways'
 import { ModelMatrix } from './ModelMatrix'
 import { HarnessSelect, ModuleError, useCatalogProbe } from './libraryUi'
 import { Routes } from './Routes'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowRightLeft,
-  Check,
   CircleAlert,
   CircleCheck,
   FlaskConical,
-  KeyRound,
   Link2,
   Network,
   Pencil,
@@ -260,16 +258,15 @@ function Tile({
   const busy = test.busy || toggle.isPending
   const result = test.data
   return (
-    <article className={c.card} aria-label={item.name}>
-      <div className={c.head}>
-        <span className={c.icon} data-format={item.format}>
-          <ArrowRightLeft />
-        </span>
+    <article className={c.manual} aria-label={item.name}>
+      <div className={c.providerHead}>
         <div className={c.title}>
-          <h2>{item.name}</h2>
-          <code>
-            {item.id} · v{item.revision}
-          </code>
+          <strong>
+            {item.name} · {item.model}
+          </strong>
+          <small>
+            {item.id} · v{item.revision} · {item.harnesses.map(harnessName).join(' · ')}
+          </small>
         </div>
         <button
           role="switch"
@@ -278,41 +275,21 @@ function Tile({
           className={c.toggle}
           disabled={busy}
           onClick={() => toggle.mutate()}
-          title={item.enabled ? 'Выключить' : 'Включить'}
         >
           <span>{item.enabled ? 'Включено' : 'Выключено'}</span>
           <i />
         </button>
-      </div>
-      <dl className={c.info}>
-        <dt>Модель</dt>
-        <dd>
-          <code>{item.model}</code>
-        </dd>
-        <dt>Формат</dt>
-        <dd>{formats[item.format]}</dd>
-        <dt>
-          <Link2 size={14} /> API
-        </dt>
-        <dd>{item.baseUrl}</dd>
-        <dt>
-          <KeyRound size={14} /> Ключ
-        </dt>
-        <dd>
-          <code>{item.keyRef}</code>
-        </dd>
-      </dl>
-      <div className={c.support}>
-        <h3>Совместимые harness</h3>
-        <div>
-          {item.harnesses.map((h) => (
-            <span key={h}>
-              <Check size={13} />
-              {harnessName(h)}
-            </span>
-          ))}
-          {!item.harnesses.length && <small>Нет совместимых harness</small>}
-        </div>
+        <button disabled={busy} className={s.outline} onClick={() => test.mutate()}>
+          <FlaskConical />
+          {test.busy ? 'Проверка…' : 'Проверить каталог'}
+        </button>
+        <button disabled={busy} onClick={edit}>
+          <Pencil />
+          Изменить
+        </button>
+        <button disabled={busy} aria-label={'Удалить ' + item.name} onClick={remove}>
+          <Trash2 />
+        </button>
       </div>
       {(toggle.error || test.error) && <ErrorBox error={(toggle.error ?? test.error)!} />}
       {result && (
@@ -326,19 +303,6 @@ function Tile({
           </div>
         </div>
       )}
-      <div className={c.actions}>
-        <button disabled={busy} className={s.outline} onClick={() => test.mutate()}>
-          <FlaskConical />
-          {test.busy ? 'Проверка…' : 'Проверить каталог'}
-        </button>
-        <button disabled={busy} onClick={edit}>
-          <Pencil />
-          Изменить
-        </button>
-        <button disabled={busy} aria-label={'Удалить ' + item.name} title="Удалить" onClick={remove}>
-          <Trash2 />
-        </button>
-      </div>
     </article>
   )
 }
@@ -346,6 +310,8 @@ function Tile({
 function Library() {
   const qc = useQueryClient()
   const query = useQuery({ queryKey: ['connections'], queryFn: api.connections })
+  const providers = useQuery({ queryKey: ['gateways'], queryFn: api.gateways, enabled: !demo })
+  const [draft, setDraft] = useState<Draft>()
   const [editor, setEditor] = useState<Connection | 'new'>()
   const [target, remove] = useState<Connection>()
   const [text, search] = useState('')
@@ -357,11 +323,30 @@ function Library() {
     (x) =>
       (!harness || x.harnesses.includes(harness)) &&
       (!state || x.enabled === (state === 'enabled')) &&
-      [x.id, x.name, x.model, x.baseUrl, formats[x.format]]
+      [x.id, x.name, x.model, x.baseUrl, x.info?.owner, formats[x.format]]
         .join(' ')
         .toLowerCase()
         .includes(text.toLowerCase().trim()),
   )
+  const groups = (providers.data ?? [])
+    .map((g) => ({
+      g,
+      items: visible.filter((x) => x.gatewayId === g.id).sort((a, b) => a.model.localeCompare(b.model)),
+    }))
+    .filter(
+      ({ g, items }) =>
+        items.length ||
+        (!g.count &&
+          matchesGateway(g, harness, state) &&
+          [g.name, g.baseUrl].join(' ').toLowerCase().includes(text.toLowerCase().trim())),
+    )
+  const manual = new Map<string, Connection[]>()
+  for (const item of rows) {
+    if (item.gatewayId) continue
+    const binding = JSON.stringify([item.baseUrl, item.format, item.keyRef])
+    if (!manual.has(binding)) manual.set(binding, [])
+    manual.get(binding)!.push(item)
+  }
   const options = Array.from(
     new Set([...Object.keys(harnessNames), ...rows.flatMap((x) => x.harnesses)]),
   )
@@ -402,13 +387,13 @@ function Library() {
           <p>
             {demo
               ? 'Демо. Проверка каталога моделей имитируется локально.'
-              : 'Проверяем только каталог моделей на сервере, без генерации ответа.'}
+              : 'Подключите провайдера по адресу API и ключу. Проверка каталога не расходует токены генерации.'}
           </p>
         </div>
         <button
           disabled={!query.data || !!query.error}
           className={s.primary}
-          onClick={() => setEditor('new')}
+          onClick={() => (demo ? setEditor('new') : setDraft({}))}
         >
           <Plus />
           Добавить подключение
@@ -443,6 +428,7 @@ function Library() {
           disabled={query.isFetching}
           onClick={() => {
             announce('')
+            if (!demo) void providers.refetch()
             void query.refetch()
           }}
         >
@@ -454,21 +440,69 @@ function Library() {
           {notice}
         </div>
       )}
+      {providers.error && <ModuleError error={providers.error} retry={providers.refetch} />}
+      {draft && (
+        <GatewayEditor
+          draft={draft}
+          close={() => setDraft(undefined)}
+          manual={() => {
+            setDraft(undefined)
+            setEditor('new')
+          }}
+          done={(msg) => {
+            reset()
+            announce(msg)
+            setDraft(undefined)
+          }}
+        />
+      )}
       {query.error ? (
         <ModuleError error={query.error} retry={query.refetch} />
-      ) : query.isPending ? (
+      ) : query.isPending || (!demo && providers.isPending) ? (
         <Loading />
-      ) : visible.length ? (
-        <div className={c.cards}>
-          {visible.map((item) => (
-            <Tile
-              key={item.id + '/' + item.revision}
-              item={item}
-              edit={() => setEditor(item)}
-              remove={() => remove(item)}
-              done={done}
+      ) : groups.length || visible.some((x) => !x.gatewayId) ? (
+        <div className={c.providers}>
+          {groups.map(({ g, items }) => (
+            <GatewayGroup
+              key={g.id}
+              gateway={g}
+              items={items}
+              filtered={!!text.trim()}
+              edit={() => setDraft({ base: g })}
+              done={announce}
             />
           ))}
+          {[...manual.entries()].map(([key, legacy]) => {
+            const subset = legacy.filter((x) => visible.includes(x))
+            const first = legacy[0]
+            if (!subset.length) return null
+            return (
+              <section className={c.provider} key={key}>
+                <div className={c.providerHead}>
+                  <div className={c.title}>
+                    <strong>{new URL(first.baseUrl).host}</strong>
+                    <small>
+                      {first.baseUrl} · {formats[first.format]} · {first.keyRef}
+                    </small>
+                  </div>
+                  {!demo && (
+                    <button className={s.outline} onClick={() => setDraft({ legacy })}>
+                      Подключить каталог
+                    </button>
+                  )}
+                </div>
+                {subset.map((item) => (
+                  <Tile
+                    key={item.id + '/' + item.revision}
+                    item={item}
+                    edit={() => setEditor(item)}
+                    remove={() => remove(item)}
+                    done={done}
+                  />
+                ))}
+              </section>
+            )
+          })}
         </div>
       ) : (
         <div className={c.empty}>

@@ -42,8 +42,15 @@ export function validAddress(value: string, format: Format) {
   }
 }
 export function settings(c: Settings): Settings {
+  return fields(c, false)
+}
+function fields(c: Settings, managed: boolean): Settings {
   const { name, format, baseUrl, model, keyRef, enabled, revision } = c
-  if (typeof keyRef !== 'string' || !reference.test(keyRef)) throw new Error('Укажите ссылку env:NAME')
+  if (
+    typeof keyRef !== 'string' ||
+    !(reference.test(keyRef) || (managed && /^local:[a-f0-9]{32}$/.test(keyRef)))
+  )
+    throw new Error('Укажите ссылку env:NAME')
   if (!validAddress(baseUrl, format)) throw new Error('Укажите адрес API без пароля и параметров')
   if (
     !name.trim() ||
@@ -65,7 +72,12 @@ export function connection(raw: Connection): Connection {
     !raw.revision
   )
     throw new Error('Некорректный ответ библиотеки')
-  return { id: raw.id, ...settings(raw), harnesses: raw.harnesses }
+  return {
+    id: raw.id,
+    ...fields(raw, !!raw.gatewayId),
+    harnesses: raw.harnesses,
+    ...(raw.gatewayId ? { gatewayId: raw.gatewayId, info: raw.info } : {}),
+  }
 }
 export function observation(row: Observation): Observation {
   const count = (n: number) => Number.isSafeInteger(n) && n >= 0

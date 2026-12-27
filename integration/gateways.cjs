@@ -1,0 +1,166 @@
+// Run from the repository root with a built API panel and forge-backend-shared.
+const {
+  chromium,
+  expect,
+} = require("../frontend/node_modules/@playwright/test");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const http = require("node:http");
+const { once } = require("node:events");
+const assert = require("node:assert/strict");
+async function run() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "forge-pools-"));
+  const fixtureKey = "fixture-only-provider-key";
+  const models = Array.from({ length: 30 }, (_, i) => ({
+    id: "vendor/model-" + String(i).padStart(2, "0"),
+    owned_by: "vendor",
+    context_length: 32768,
+    max_output_tokens: 4096,
+  }));
+  let calls = 0,
+    catalogs = 0;
+  const server = http
+    .createServer((req, res) => {
+      res.setHeader("content-type", "application/json");
+      assert.equal(req.headers.authorization, "Bearer " + fixtureKey);
+      if (req.method === "GET") {
+        assert.match(req.url, /^\/(one|two)\/v1\/models$/);
+        catalogs++;
+        res.end(JSON.stringify({ data: models }));
+      } else {
+        assert.equal(req.url, "/one/v1/chat/completions");
+        calls++;
+        if (calls === 2) res.writeHead(429);
+        res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+      }
+    })
+    .listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const local = http.createServer().listen(0, "127.0.0.1");
+  await once(local, "listening");
+  const addr = "127.0.0.1:" + local.address().port;
+  local.close();
+  const child = spawn(
+    process.argv[2],
+    [
+      "-local-user",
+      "-listen",
+      addr,
+      "-init-project",
+      "fixture",
+      "-data-dir",
+      dir,
+      "-connections",
+      path.join(dir, "library.db"),
+      "-static-dir",
+      path.resolve("frontend/dist"),
+    ],
+    {
+      env: { ...process.env, FS_EGRESS_FILE: "" },
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
+  let browser;
+  try {
+    await Promise.race([
+      once(child.stdout, "data"),
+      once(child, "exit").then(() => {
+        throw Error("Backend stopped");
+      }),
+    ]);
+    browser = await chromium.launch();
+    const page = await browser.newPage({
+      viewport: { width: 1380, height: 850 },
+    });
+    page.setDefaultTimeout(6000);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const provider = (name) => page.getByRole("article", { name, exact: true });
+    await page.goto("http://" + addr);
+    await button("Подключения").click();
+    for (const [name, id] of [
+      ["NVIDIA", "one"],
+      ["Sybil", "two"],
+    ]) {
+      await button("Добавить подключение").click();
+      await page
+        .getByLabel("Адрес API")
+        .fill("http://127.0.0.1:" + server.address().port + "/" + id + "/v1");
+      await page.getByLabel("API-ключ", { exact: true }).fill(fixtureKey);
+      await page.getByLabel("Название", { exact: true }).fill(name);
+      await button("Загрузить модели").click();
+      await expect(provider(name)).toContainText("30");
+    }
+    assert.equal(catalogs, 2);
+    assert.equal(calls, 0);
+    await expect(page.getByRole("article")).toHaveCount(2);
+    assert.equal(
+      await page.evaluate(
+        (k) =>
+          JSON.stringify(localStorage).includes(k) ||
+          document.body.innerText.includes(k),
+        fixtureKey,
+      ),
+      false,
+    );
+    const one = provider("NVIDIA");
+    await one.locator("button[aria-expanded]").click();
+    await expect(one.getByText(/^vendor\/model-/)).toHaveCount(30);
+    await expect(one).toContainText("В каталоге");
+    if (process.env.CAPTURE)
+      await page.screenshot({
+        path: path.join(process.env.CAPTURE, "pools.png"),
+      });
+    await one.getByRole("button", { name: "Тест генерации" }).click();
+    await page.getByLabel("Лимит запросов").fill("3");
+    await button("Запустить проверку").click();
+    await expect(page.getByRole("dialog")).toContainText("Проверено 2 из 3");
+    await page.keyboard.press("Escape");
+    await expect(one).toContainText("429");
+    assert.equal(calls, 2);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole("searchbox").fill("model-07");
+    await expect(page.getByText(/^vendor\/model-/)).toHaveCount(2);
+    for (const target of [page.getByRole("main"), one])
+      assert.ok(
+        await target.evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+      );
+    if (process.env.CAPTURE)
+      await page.screenshot({
+        path: path.join(process.env.CAPTURE, "pools-mobile.png"),
+      });
+    await page.getByRole("searchbox").fill("");
+    await button("Матрица моделей").click();
+    await expect(
+      page.getByRole("table").getByText(/^vendor\/model-/),
+    ).toHaveCount(60);
+    await expect(page.getByRole("table")).toContainText("429");
+    await button("Библиотека").click();
+    await button("Изменить NVIDIA").click();
+    await expect(page.getByLabel("API-ключ", { exact: true })).toHaveValue("");
+    await page.getByLabel("Название", { exact: true }).fill("Updated");
+    await button("Сохранить").click();
+    await expect(provider("Updated")).toBeVisible();
+    await button("Удалить Updated").click();
+    await button("Подтвердить удаление").click();
+    await expect(provider("Updated")).toHaveCount(0);
+    await expect(provider("Sybil")).toBeVisible();
+    assert.equal(calls, 2);
+    console.log(
+      "PASS 2 × 30 models, grouped search, matrix, bounded diagnostics, 429 stop, mobile, edit and delete",
+    );
+  } finally {
+    await browser?.close();
+    if (child.exitCode === null) {
+      child.kill();
+      await once(child, "exit");
+    }
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+run().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

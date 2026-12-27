@@ -155,7 +155,12 @@ function RouteEditor({
   const cancel = () => {
     if (!busy) close()
   }
-  const available = library.filter((x) => !connections.includes(x.id))
+  const [query, search] = useState('')
+  const available = library.filter(
+    (x) =>
+      !connections.includes(x.id) &&
+      [x.name, x.model, x.id, x.baseUrl].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+  )
   const compatible = (item: Connection) => item.harnesses.includes(harness)
   return (
     <Modal title={base ? 'Изменить маршрут' : 'Новый маршрут'} close={cancel}>
@@ -203,6 +208,12 @@ function RouteEditor({
               Начните ID с латинской буквы или цифры. Допустимы точка, дефис и подчёркивание.
             </small>
           )}
+          {library.length > 12 && (
+            <label>
+              Поиск по шлюзу и модели
+              <input type="search" value={query} onChange={(event) => search(event.target.value)} />
+            </label>
+          )}
           <label>
             Добавить в цепочку
             <select
@@ -219,7 +230,8 @@ function RouteEditor({
               </option>
               {available.map((x) => (
                 <option key={x.id} value={x.id} disabled={!compatible(x)}>
-                  {x.name} · {x.id} · {formats[x.format]}
+                  {x.name} · {x.model} · {x.gatewayId ? x.gatewayId.slice(0, 8) : x.id} ·{' '}
+                  {formats[x.format]}
                   {!compatible(x) ? ' · Несовместимо' : !x.enabled ? ' · Выключено' : ''}
                 </option>
               ))}

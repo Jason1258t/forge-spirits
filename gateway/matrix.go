@@ -10,6 +10,7 @@ const catalogFreshness = time.Minute
 
 // ModelMatrixItem describes one configured connection, not a successful inference.
 type ModelMatrixItem struct {
+	Diagnostic   *Diagnostic `json:"diagnostic,omitempty"`
 	ConnectionID string      `json:"connectionId"`
 	Model        string      `json:"model"`
 	Harnesses    []string    `json:"harnesses"`
@@ -23,12 +24,14 @@ type ModelMatrixItem struct {
 // ModelMatrix reads a single SQLite snapshot. Never resolve credentials or
 // probe a provider when a panel refreshes the matrix.
 func (l *Library) ModelMatrix(ctx context.Context) ([]ModelMatrixItem, error) {
-	rows, err := l.db.QueryContext(ctx, `
+	rows, err := l.db.QueryContext(ctx, poolStatsQuery+`
 SELECT c.data, CAST(coalesce(h.observed, 0) AS INTEGER), h.result,
-       coalesce(i.harness,''),coalesce(i.status,''),coalesce(i.observed,0),coalesce(i.delay,0),i.target,coalesce(r.reason,'')
+       coalesce(i.harness,''),coalesce(i.status,''),coalesce(i.observed,0),coalesce(i.delay,0),i.target,coalesce(r.reason,''),d.result,coalesce(s.calls,0),coalesce(s.errors,0),coalesce(s.unknowns,0),s.tokens,s.p95
 FROM fs_connections c LEFT JOIN fs_health h ON h.id=c.id AND h.revision=c.revision
+LEFT JOIN fs_diagnostics d ON d.id=c.id AND d.revision=c.revision
 LEFT JOIN fs_inference i ON i.id=c.id AND i.revision=c.revision
 LEFT JOIN fs_inference_reason r ON r.id=i.id AND r.harness=i.harness AND r.observed=i.observed
+LEFT JOIN stats s ON s.id=i.id AND s.harness=i.harness AND s.revision=i.revision
 WHERE c.data IS NOT NULL ORDER BY c.id,i.harness`)
 	if err != nil {
 		return nil, err
@@ -37,10 +40,11 @@ WHERE c.data IS NOT NULL ORDER BY c.id,i.harness`)
 	items := []ModelMatrixItem{}
 	now := time.Now()
 	for rows.Next() {
-		var data, result, target []byte
+		var data, result, target, diagnostic []byte
 		var observed, atNS, delay int64
 		var harness, outcome, reason string
-		if err := rows.Scan(&data, &observed, &result, &harness, &outcome, &atNS, &delay, &target, &reason); err != nil {
+		var stats PoolStats
+		if err := rows.Scan(&data, &observed, &result, &harness, &outcome, &atNS, &delay, &target, &reason, &diagnostic, &stats.Calls, &stats.Errors, &stats.Unknown, &stats.OutputTokens, &stats.TTFTP95); err != nil {
 			return nil, err
 		}
 		c, err := decode(data)
@@ -52,12 +56,20 @@ WHERE c.data IS NOT NULL ORDER BY c.id,i.harness`)
 			if !c.Enabled {
 				status, detail = "disabled", "disabled"
 			}
-			items = append(items, ModelMatrixItem{
+			var last *Diagnostic
+			var d Diagnostic
+			if json.Unmarshal(diagnostic, &d) == nil && validOutcome(d.Status) && d.LatencyMS >= 0 && d.HTTP >= 0 && d.HTTP <= 999 && !d.ObservedAt.IsZero() {
+				last = &d
+			}
+			items = append(items, ModelMatrixItem{Diagnostic: last,
 				ConnectionID: c.ID, Model: c.Model, Harnesses: c.Harnesses, Enabled: c.Enabled,
 				Status: status, Detail: detail, ObservedAt: at,
 			})
 		}
 		if item, ok := inferenceStatus(now, c, harness, outcome, atNS, delay, target); ok {
+			if stats.Calls > 0 && c.GatewayID != "" {
+				item.Stats = &stats
+			}
 			item.Reason = inferenceReason(outcome, reason)
 			row := &items[len(items)-1]
 			row.Inference = append(row.Inference, item)

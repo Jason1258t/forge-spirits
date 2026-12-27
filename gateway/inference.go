@@ -19,6 +19,7 @@ const (
 // Inference is the last observed wire outcome for one harness. It says
 // nothing about the quality of the answer or the completion of a task.
 type Inference struct {
+	Stats      *PoolStats `json:"stats,omitempty"`
 	Harness    string     `json:"harness"`
 	Status     string     `json:"status"`
 	Reason     string     `json:"reason,omitempty"`
@@ -95,6 +96,9 @@ func (l *Library) RecordInference(ctx context.Context, harness string, o Observa
 	c, err := decode(data)
 	if err != nil || c.Revision != o.revision || c.fingerprint() != o.target || c.Model != o.Model || !slices.Contains(c.Harnesses, harness) {
 		return ErrInvalid
+	}
+	if err := recordPoolCall(ctx, tx, c, harness, o); err != nil {
+		return err
 	}
 	res, err := tx.ExecContext(ctx, `
 INSERT INTO fs_inference(id,harness,revision,target,observed,status,delay)

@@ -46,6 +46,77 @@ paths:
                 $ref: '#/components/schemas/RepositoryProfile'
         default:
           $ref: '#/components/responses/Error'
+  /gateways:
+    get:
+      operationId: listGateways
+      parameters: []
+      responses:
+        '200':
+          description: Gateway configuration or catalog receipt. Catalog reads never send prompts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /gateways/{connectionId}:
+    put:
+      operationId: saveGateway
+      parameters:
+      - {name: connectionId, in: path, required: true, schema: {type: string}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      - {name: If-Match, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GatewayInput'
+      responses:
+        '200':
+          description: Gateway configuration or catalog receipt. Catalog reads never send prompts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayResult'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteGateway
+      parameters:
+      - {name: connectionId, in: path, required: true, schema: {type: string}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      - {name: If-Match, in: header, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Gateway configuration or catalog receipt. Catalog reads never send prompts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayResult'
+        default:
+          $ref: '#/components/responses/Error'
+  /gateways/{connectionId}/sync:
+    post:
+      operationId: syncGateway
+      parameters:
+      - {name: connectionId, in: path, required: true, schema: {type: string}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeRequest'
+      responses:
+        '200':
+          description: Gateway configuration or catalog receipt. Catalog reads never send prompts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayResult'
+        default:
+          $ref: '#/components/responses/Error'
   /model-matrix:
     get:
       operationId: getModelMatrix
@@ -163,6 +234,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProbeResult'
+        default:
+          description: Error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeRequest'
+  /connections/{connectionId}/diagnose:
+    post:
+      operationId: diagnoseModel
+      description: Explicitly spend at most one generation with a fixed prompt and a 16 token output limit.
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Diagnostic'
         default:
           description: Error
           content:
@@ -929,11 +1034,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ModelMatrixItem'
+    Diagnostic:
+      type: object
+      additionalProperties: false
+      required: [status, http, observedAt, latencyMs]
+      properties:
+        status: {type: string, enum: [success, error, unknown]}
+        http: {type: integer, minimum: 0, maximum: 999}
+        latencyMs: {type: integer, minimum: 0}
+        observedAt: {type: string, format: date-time}
     ModelMatrixItem:
       type: object
       additionalProperties: false
       required: [connectionId, model, harnesses, enabled, status, detail, observedAt]
       properties:
+        diagnostic: {$ref: '#/components/schemas/Diagnostic'}
         connectionId: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
         model: {type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_./:+@~-]{0,199}$'}
         harnesses:
@@ -957,11 +1072,22 @@ components:
           description: Latest wire outcome per harness on this connection revision. No task or quality assessment.
           items:
             $ref: '#/components/schemas/InferenceObservation'
+    PoolStats:
+      type: object
+      additionalProperties: false
+      required: [calls, errors, unknown, outputTokens, ttftP95Ms]
+      properties:
+        calls: {type: integer, minimum: 1, maximum: 100}
+        errors: {type: integer, minimum: 0}
+        unknown: {type: integer, minimum: 0}
+        outputTokens: {type: [integer, 'null'], minimum: 0}
+        ttftP95Ms: {type: [integer, 'null'], minimum: 0}
     InferenceObservation:
       type: object
       additionalProperties: false
       required: [harness, status, observedAt, retryAfter]
       properties:
+        stats: {$ref: '#/components/schemas/PoolStats'}
         harness: {type: string, minLength: 1}
         status: {type: string, enum: [success, error, unknown]}
         reason:
@@ -973,6 +1099,65 @@ components:
           type: [string, 'null']
           format: date-time
           description: End of the current selection exclusion, or null when inactive. Never authorizes replay.
+    GatewayInput:
+      type: object
+      additionalProperties: false
+      required: [name, format, baseUrl, enabled]
+      description: Supply an API key or bound environment reference on creation. Omit both to retain the credential for the unchanged endpoint.
+      not: {required: [apiKey, keyRef]}
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        format: {type: string, enum: [openai-chat, openai-responses, anthropic-messages]}
+        baseUrl: {type: string, minLength: 1, maxLength: 1024}
+        enabled: {type: boolean}
+        apiKey: {type: string, writeOnly: true, minLength: 1, maxLength: 8192, pattern: '^[!-~]+$'}
+        keyRef: {type: string, pattern: '^env:[A-Za-z_][A-Za-z0-9_]{0,95}$'}
+        adopt:
+          type: object
+          description: Existing connection IDs and revisions to include in this subscription.
+          propertyNames: {pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
+          additionalProperties: {type: integer, minimum: 1, maximum: 9007199254740991}
+    Gateway:
+      type: object
+      additionalProperties: false
+      required: [id, revision, name, format, baseUrl, enabled, keyRef, count, checkedAt, detail]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        format: {type: string, enum: [openai-chat, openai-responses, anthropic-messages]}
+        baseUrl: {type: string, minLength: 1, maxLength: 1024}
+        enabled: {type: boolean}
+        id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
+        revision: {type: integer, minimum: 1, maximum: 9007199254740991}
+        keyRef: {type: string, pattern: '^(env:[A-Za-z_][A-Za-z0-9_]{0,95}|local:[a-f0-9]{32})$'}
+        count: {type: integer, minimum: 0}
+        checkedAt: {type: string, format: date-time}
+        detail: {$ref: '#/components/schemas/CatalogDetail'}
+    CatalogDetail:
+      type: string
+      enum: [listed, saved, deleted, denied, egress_denied, rate_limited, unreachable, invalid_catalog, catalog_error, catalog_unsupported, missing_key_or_binding, invalid_url]
+    GatewayResult:
+      type: object
+      additionalProperties: false
+      required: [detail]
+      properties:
+        detail: {$ref: '#/components/schemas/CatalogDetail'}
+        gateway: {$ref: '#/components/schemas/Gateway'}
+    GatewayPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Gateway'}
+    ModelInfo:
+      type: object
+      additionalProperties: false
+      properties:
+        owner: {type: string, maxLength: 200}
+        contextTokens: {type: integer, minimum: 1}
+        outputTokens: {type: integer, minimum: 1}
+        created: {type: integer, minimum: 1}
     ConnectionFields:
       type: object
       additionalProperties: false
@@ -1023,6 +1208,8 @@ components:
       - revision
       - harnesses
       properties:
+        gatewayId: {type: string, minLength: 1}
+        info: {$ref: '#/components/schemas/ModelInfo'}
         id:
           type: string
           minLength: 1
@@ -1043,7 +1230,7 @@ components:
           minLength: 1
         keyRef:
           type: string
-          pattern: ^env:[A-Za-z_][A-Za-z0-9_]{0,95}$
+          pattern: '^(env:[A-Za-z_][A-Za-z0-9_]{0,95}|local:[a-f0-9]{32})$'
         enabled:
           type: boolean
         revision:

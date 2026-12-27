@@ -128,7 +128,7 @@ func (s *Server) Panel() http.Handler {
 			switch op {
 			case "listRepositoryProfiles", "connectRepository":
 				data, err = q.repositories()
-			case "getModelMatrix", "listConnections", "saveConnection", "deleteConnection", "testConnection",
+			case "diagnoseModel", "listGateways", "saveGateway", "deleteGateway", "syncGateway", "getModelMatrix", "listConnections", "saveConnection", "deleteConnection", "testConnection",
 				"listRoutes", "saveRoute", "deleteRoute", "analyticsSummary", "operationsSummary":
 				data, err = q.modules()
 			case "setProjectArchive":
@@ -167,11 +167,16 @@ func (s *Server) Panel() http.Handler {
 	}
 	route("GET", "/repository-profiles", "listRepositoryProfiles", "RepositoryProfilePage", 200)
 	route("POST", "/repository-profiles", "connectRepository", "RepositoryProfile", 200)
+	route("GET", "/gateways", "listGateways", "GatewayPage", 200)
+	route("PUT", "/gateways/{connectionId}", "saveGateway", "GatewayResult", 200)
+	route("DELETE", "/gateways/{connectionId}", "deleteGateway", "GatewayResult", 200)
+	route("POST", "/gateways/{connectionId}/sync", "syncGateway", "GatewayResult", 200)
 	route("GET", "/model-matrix", "getModelMatrix", "ModelMatrix", 200)
 	route("GET", "/connections", "listConnections", "ConnectionPage", 200)
 	route("PUT", "/connections/{connectionId}", "saveConnection", "Connection", 200)
 	route("DELETE", "/connections/{connectionId}", "deleteConnection", "", 204)
 	route("POST", "/connections/{connectionId}/test", "testConnection", "ProbeResult", 200)
+	route("POST", "/connections/{connectionId}/diagnose", "diagnoseModel", "Diagnostic", 200)
 	route("GET", "/routes", "listRoutes", "RoutePage", 200)
 	route("PUT", "/routes/{routeId}", "saveRoute", "Route", 200)
 	route("DELETE", "/routes/{routeId}", "deleteRoute", "", 204)
@@ -232,7 +237,7 @@ func (q *request) parse(r *http.Request) error {
 	}
 	if r.Method == "PUT" || r.Method == "DELETE" {
 		tag := r.Header.Get("If-Match")
-		create := (q.Operation == "saveConnection" || q.Operation == "saveRoute") && tag == `"0"`
+		create := (q.Operation == "saveGateway" || q.Operation == "saveConnection" || q.Operation == "saveRoute") && tag == `"0"`
 		if len(r.Header.Values("If-Match")) != 1 || (!matchPattern.MatchString(tag) && !create) {
 			return invalid
 		}
@@ -266,7 +271,9 @@ func (q *request) parse(r *http.Request) error {
 		model = "RouteFields"
 	case "saveConnection":
 		model = "ConnectionFields"
-	case "testConnection":
+	case "saveGateway":
+		model = "GatewayInput"
+	case "testConnection", "syncGateway", "diagnoseModel":
 		model = "ProbeRequest"
 	case "enqueueTask":
 		model = "QueueRequest"
