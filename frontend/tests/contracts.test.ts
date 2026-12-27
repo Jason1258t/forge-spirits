@@ -7,6 +7,7 @@ import fixture from '../../contracts/fixtures/panel.json'
 import live from '../../contracts/fixtures/live-stream.json'
 import project from '../../contracts/fixtures/panel-stream.json'
 import events from '../../contracts/panel/v1/stream.schema.json'
+import { pendingTarget, rememberCommand } from '../src/commands'
 import { createDemo } from '../src/demo'
 import { pages, send } from '../src/api'
 import { Problem, type Line, type S, type Task, type Transport } from '../src/types'
@@ -35,6 +36,39 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('v1', () => {
+  it('pins module receipts to the Worker, epoch, source and deployment revision', () => {
+    const request = {
+      action: 'configureAttachments',
+      source: 'local',
+      expectedRevision: '3',
+      expectedEpoch: 'epoch',
+    } as const
+    const receipt: S['Command'] = {
+      commandId: 'deploy',
+      workerId: 'home',
+      request,
+      status: 'unknown',
+      expiresAt: '2026-01-01T00:01:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    }
+    validate('Command', receipt)
+    rememberCommand('home', receipt, request)
+    expect(pendingTarget('home', 'deploy')).toBe('attachments')
+    expect(() => rememberCommand('other', receipt, request)).toThrow()
+    for (const change of [
+      { source: 'artifacts' },
+      { expectedEpoch: 'next' },
+      { expectedRevision: '4' },
+    ] as const) {
+      const wrong = { ...receipt, request: { ...request, ...change }, status: 'applied' } as const
+      expect(() => rememberCommand('home', wrong, request)).toThrow()
+      expect(() => rememberCommand('home', wrong, 'deploy')).toThrow()
+      expect(pendingTarget('home', 'deploy')).toBe('attachments')
+    }
+    rememberCommand('home', { ...receipt, status: 'applied' }, 'deploy')
+    expect(pendingTarget('home', 'deploy')).toBeUndefined()
+  })
+
   it('requires an access alias for remote delivery and a GitHub source for that alias', () => {
     const repository = 'https://github.com/acme/code.git'
     const input = {
