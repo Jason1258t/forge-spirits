@@ -740,11 +740,11 @@ export interface components {
             items: components["schemas"]["Connection"][];
         };
         RouteFields: {
-            /** @description Ordered subscriptions for pre-launch selection only. */
+            /** @description Ordered subscriptions for the advisor and the shared step matrix. */
             gateways?: string[];
             /** @enum {string} */
             minTier?: "S" | "A" | "B" | "C";
-            /** @description Allow OpenCode step profiles from the same gateway and the requested tier or higher. */
+            /** @description Allow OpenCode Chat steps on the approved route at the requested tier or higher. */
             delegate?: boolean;
             harness: string;
             /** @description Connection IDs in priority order, preferred first. */
@@ -753,13 +753,13 @@ export interface components {
             fallbackOnLimit: boolean;
             maxCalls: number;
             timeoutSeconds: number;
-        };
+        } & unknown;
         Route: {
-            /** @description Ordered subscriptions for pre-launch selection only. */
+            /** @description Ordered subscriptions for the advisor and the shared step matrix. */
             gateways?: string[];
             /** @enum {string} */
             minTier?: "S" | "A" | "B" | "C";
-            /** @description Allow OpenCode step profiles from the same gateway and the requested tier or higher. */
+            /** @description Allow OpenCode Chat steps on the approved route at the requested tier or higher. */
             delegate?: boolean;
             id: string;
             revision: number;
@@ -770,7 +770,7 @@ export interface components {
             fallbackOnLimit: boolean;
             maxCalls: number;
             timeoutSeconds: number;
-        };
+        } & unknown;
         RoutePage: {
             items: components["schemas"]["Route"][];
         };

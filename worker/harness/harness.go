@@ -26,6 +26,7 @@ import (
 // APIKey must be a short-lived relay credential, never an upstream key.
 // Binary is an optional absolute path to a trusted CLI.
 type Config struct {
+	Skills                                          map[string]string // trusted skill name to complete SKILL.md
 	StepTiers                                       map[string]string // requested minimum to actual tier, OpenCode only
 	ID, BaseURL, Model, Format, APIKey, Dir, Binary string
 	Isolate                                         bool // require the system sandbox; fail closed if unavailable
@@ -39,6 +40,7 @@ const (
 )
 
 var binaries = map[string]string{"opencode": "opencode", "deepseek": "dsh", "claude-code": "claude", "codex": "codex"}
+var skillName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 var modelID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@+~-]{0,199}$`)
 
 // Compatible reports native wire support, not installation or model availability.
@@ -55,7 +57,7 @@ func Compatible(id, format string) bool {
 }
 
 func (c Config) validate() error {
-	if len(c.StepTiers) > 0 && (c.ID != "opencode" || c.Format != chat) || !Compatible(c.ID, c.Format) {
+	if len(c.Skills) > 0 && c.ID != "opencode" || len(c.StepTiers) > 0 && (c.ID != "opencode" || c.Format != chat) || !Compatible(c.ID, c.Format) {
 		return errors.New("incompatible harness and API format")
 	}
 	if !modelID.MatchString(c.Model) || len(c.APIKey) == 0 || len(c.APIKey) > 4096 || strings.ContainsAny(c.APIKey, "\x00\r\n") {
@@ -121,6 +123,18 @@ func (c Config) prepare(profile string) (*exec.Cmd, error) {
 	var args []string
 	switch c.ID {
 	case "opencode":
+		for name, body := range c.Skills {
+			if !skillName.MatchString(name) || len(body) > 1<<20 || strings.TrimSpace(body) == "" {
+				return nil, errors.New("invalid OpenCode skill")
+			}
+			dir := filepath.Join(profile, "config", "opencode", "skills", name)
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0600); err != nil {
+				return nil, err
+			}
+		}
 		provider := map[string]string{chat: "openai-compatible", responses: "openai-compatible/responses", messages: "anthropic-compatible"}[c.Format]
 		endpoint := c.BaseURL
 		if c.Format == messages {

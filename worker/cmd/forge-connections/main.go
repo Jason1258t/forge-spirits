@@ -33,7 +33,7 @@ func run() error {
 	flag.BoolVar(&f.Enabled, "enabled", false, "allow selection")
 	flag.Int64Var(&f.Revision, "revision", 0, "expected revision (0 for creation)")
 	var route gateway.Route
-	flag.BoolVar(&route.Delegate, "delegate", false, "allow tiered OpenCode steps within one gateway")
+	flag.BoolVar(&route.Delegate, "delegate", false, "allow tiered OpenCode steps across the approved route")
 	flag.StringVar(&route.Harness, "harness", "", "route CLI")
 	pools := flag.String("gateways", "", "ordered gateway IDs separated by commas")
 	flag.StringVar(&route.MinTier, "min-tier", "", "minimum lead tier S, A, B or C")
@@ -70,7 +70,7 @@ func run() error {
 		}
 		models := map[string]string{}
 		for requested, target := range steps {
-			models[requested] = target.Tier + " · " + target.Model
+			models[requested] = target.Tier + " · " + target.GatewayID + " · " + target.Model
 		}
 		out = struct {
 			Steps         map[string]string `json:"steps,omitempty"`

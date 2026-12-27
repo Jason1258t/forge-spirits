@@ -1441,26 +1441,28 @@ components:
       type: object
       additionalProperties: false
       required: [harness, connections, fallbackOnLimit, maxCalls, timeoutSeconds]
+      allOf:
+        - if: {required: [delegate], properties: {delegate: {const: true}}}
+          then: {properties: {harness: {const: opencode}}}
       if: {required: [gateways]}
       then:
         required: [minTier]
         properties:
           connections: {maxItems: 0}
           fallbackOnLimit: {const: false}
-          delegate: {const: false}
       else:
         properties:
           connections: {minItems: 1}
       properties:
         gateways:
-          description: Ordered subscriptions for pre-launch selection only.
+          description: Ordered subscriptions for the advisor and the shared step matrix.
           minItems: 1
           type: array
           maxItems: 16
           uniqueItems: true
           items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
         minTier: {type: string, enum: [S, A, B, C]}
-        delegate: {type: boolean, description: Allow OpenCode step profiles from the same gateway and the requested tier or higher.}
+        delegate: {type: boolean, description: Allow OpenCode Chat steps on the approved route at the requested tier or higher.}
         harness: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
         connections:
           description: Connection IDs in priority order, preferred first.
@@ -1477,26 +1479,28 @@ components:
       type: object
       additionalProperties: false
       required: [id, revision, harness, connections, fallbackOnLimit, maxCalls, timeoutSeconds]
+      allOf:
+        - if: {required: [delegate], properties: {delegate: {const: true}}}
+          then: {properties: {harness: {const: opencode}}}
       if: {required: [gateways]}
       then:
         required: [minTier]
         properties:
           connections: {maxItems: 0}
           fallbackOnLimit: {const: false}
-          delegate: {const: false}
       else:
         properties:
           connections: {minItems: 1}
       properties:
         gateways:
-          description: Ordered subscriptions for pre-launch selection only.
+          description: Ordered subscriptions for the advisor and the shared step matrix.
           minItems: 1
           type: array
           maxItems: 16
           uniqueItems: true
           items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
         minTier: {type: string, enum: [S, A, B, C]}
-        delegate: {type: boolean, description: Allow OpenCode step profiles from the same gateway and the requested tier or higher.}
+        delegate: {type: boolean, description: Allow OpenCode Chat steps on the approved route at the requested tier or higher.}
         id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
         revision: {type: integer, minimum: 1, maximum: 9007199254740991}
         harness: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}

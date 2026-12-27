@@ -17,6 +17,8 @@ export function chainError(fields: RouteFields, library: Connection[]) {
     for (const id of fields.gateways) {
       const models = library.filter((c) => c.gatewayId === id)
       if (!models.length) return 'Шлюз ' + id + ' отсутствует или пуст.'
+      if (fields.delegate && (harness !== 'opencode' || models.some((c) => c.format !== 'openai-chat')))
+        return 'Для делегирования нужны OpenCode и шлюзы OpenAI Chat.'
       if (!models.some((c) => c.harnesses.includes(harness)))
         return models[0].name + ' не поддерживает ' + harnessName(harness) + '.'
     }
@@ -57,8 +59,8 @@ export function routeFields(value: RouteFields): RouteFields {
         new Set(gateways).size !== gateways.length ||
         !!connections.length ||
         !minTier ||
-        fallbackOnLimit ||
-        value.delegate) ||
+        fallbackOnLimit) ||
+    (value.delegate && harness !== 'opencode') ||
     !connections.every((id) => typeof id === 'string' && routeId.test(id)) ||
     new Set(connections).size !== connections.length ||
     (value.delegate !== undefined && typeof value.delegate !== 'boolean') ||

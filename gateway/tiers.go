@@ -76,45 +76,111 @@ func (l *Library) Steps(ctx context.Context, r Route, lead Connection) (StepPlan
 	return l.LaunchSteps(ctx, r, []Connection{lead}, false)
 }
 
-// LaunchSteps checks the entire approved advisor chain again at launch. A
-// fresh catalog, if required, is shared by all profiles of the subscription.
+// stepTargets verifies the saved operator scope before catalog I/O and again
+// in the launch snapshot. Pool membership can change, its bindings cannot.
+func (l *Library) stepTargets(ctx context.Context, tx *sql.Tx, r Route, plan []Connection) ([]Connection, error) {
+	var data, pins []byte
+	var saved Route
+	if tx.QueryRowContext(ctx, "SELECT data,pins FROM fs_routes WHERE id=? AND data IS NOT NULL", r.ID).Scan(&data, &pins) != nil ||
+		json.Unmarshal(data, &saved) != nil || !saved.valid() || !saved.Delegate || saved.ID != r.ID || saved.Revision != r.Revision ||
+		saved.Harness != r.Harness || saved.MinTier != r.MinTier || saved.MaxCalls != r.MaxCalls || saved.TimeoutSeconds != r.TimeoutSeconds ||
+		!slices.Equal(saved.Gateways, r.Gateways) || !slices.Equal(saved.Connections, r.Connections) || saved.FallbackOnLimit != r.FallbackOnLimit {
+		return nil, ErrChanged
+	}
+	targets, currentPins, err := saved.targets(ctx, tx, l)
+	if err != nil || !bytes.Equal(pins, currentPins) {
+		return nil, ErrChanged
+	}
+	remaining := targets
+	for _, advisor := range plan {
+		index := slices.IndexFunc(remaining, func(c Connection) bool { return c.ID == advisor.ID })
+		if index < 0 || !sameStepTarget(remaining[index], advisor) || !matchesTier(advisor.Tier, saved.MinTier) || !matchesTier(advisor.Tier, "A") {
+			return nil, ErrChanged
+		}
+		remaining = remaining[index+1:]
+	}
+	if len(saved.Gateways) > 0 {
+		return targets, nil
+	}
+	all, err := l.list(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(c Connection) bool { return !sameSubscription(c, plan[0]) }), nil
+}
+
+type stepCatalogs map[string]map[string]ModelInfo
+
+func (listed stepCatalogs) includes(c Connection) bool {
+	if listed == nil {
+		return true
+	}
+	_, ok := listed[c.GatewayID][c.Model]
+	return ok
+}
+
+// Read at most one catalog per enabled gateway outside the transaction.
+// Missing catalogs exclude only their own models, even for equal model IDs.
+func (l *Library) stepCatalogs(ctx context.Context, r Route, plan []Connection, policy *Egress) (stepCatalogs, error) {
+	tx, err := l.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := l.stepTargets(ctx, tx, r, plan)
+	tx.Rollback()
+	if err != nil {
+		return nil, err
+	}
+	var sources []Connection
+	for _, c := range targets {
+		if !c.Enabled || !slices.Contains(tiers, c.Tier) || slices.ContainsFunc(sources, func(p Connection) bool { return p.GatewayID == c.GatewayID }) {
+			continue
+		}
+		sources = append(sources, c)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	end, _ := ctx.Deadline()
+	listed := stepCatalogs{}
+	for i, c := range sources {
+		key, e := c.key()
+		if e != nil {
+			continue
+		}
+		client, e := policy.client(c.BaseURL, true)
+		if e != nil {
+			continue
+		}
+		check, stop := context.WithTimeout(ctx, time.Until(end)/time.Duration(len(sources)-i))
+		models, detail := c.catalog(check, key, client)
+		stop()
+		client.CloseIdleConnections()
+		if detail == "" {
+			listed[c.GatewayID] = models
+		}
+	}
+	return listed, nil
+}
+
+// LaunchSteps builds a single tier matrix across the approved route. The
+// advisor minimum does not restrict which tiers can perform smaller steps.
 func (l *Library) LaunchSteps(ctx context.Context, r Route, plan []Connection, requireCatalog bool) (StepPlan, error) {
 	if !r.Delegate {
 		return nil, nil
 	}
-	if len(plan) == 0 || r.Harness != "opencode" || len(r.Gateways) != 0 || plan[0].GatewayID == "" || plan[0].Format != Chat {
+	if len(plan) == 0 || r.Harness != "opencode" || plan[0].GatewayID == "" || plan[0].Format != Chat || len(plan) > 1 && !r.FallbackOnLimit {
 		return nil, ErrRoute
 	}
 	lead := plan[0]
-	if len(plan) > 1 && !r.FallbackOnLimit {
-		return nil, ErrRoute
-	}
 	policy, err := LoadEgress()
 	if err != nil {
 		return nil, err
 	}
-	var listed map[string]ModelInfo
+	var listed stepCatalogs
 	if requireCatalog {
-		// Check the binding before doing I/O, then recheck it in the launch snapshot.
-		current, err := l.Get(ctx, lead.ID)
-		if err != nil || !sameStepTarget(current, lead) {
-			return nil, ErrChanged
-		}
-		key, err := current.key()
+		listed, err = l.stepCatalogs(ctx, r, plan, policy)
 		if err != nil {
 			return nil, err
-		}
-		client, err := policy.client(current.BaseURL, true)
-		if err != nil {
-			return nil, err
-		}
-		defer client.CloseIdleConnections()
-		check, cancel := context.WithTimeout(ctx, 10*time.Second)
-		var detail string
-		listed, detail = current.catalog(check, key, client)
-		cancel()
-		if detail != "" {
-			return nil, fmt.Errorf("step catalog unavailable: %s", detail)
 		}
 	}
 	tx, err := l.db.BeginTx(ctx, nil)
@@ -122,40 +188,32 @@ func (l *Library) LaunchSteps(ctx context.Context, r Route, plan []Connection, r
 		return nil, err
 	}
 	defer tx.Rollback()
-	var data, pins []byte
-	var saved Route
-	if tx.QueryRowContext(ctx, "SELECT data,pins FROM fs_routes WHERE id=? AND data IS NOT NULL", r.ID).Scan(&data, &pins) != nil ||
-		json.Unmarshal(data, &saved) != nil || !saved.valid() || saved.ID != r.ID || saved.Revision != r.Revision || saved.Harness != r.Harness || !saved.Delegate || saved.FallbackOnLimit != r.FallbackOnLimit {
-		return nil, ErrChanged
-	}
-	targets, currentPins, err := saved.targets(ctx, tx, l)
-	if err != nil || !bytes.Equal(pins, currentPins) {
-		return nil, ErrChanged
+	all, err := l.stepTargets(ctx, tx, r, plan)
+	if err != nil {
+		return nil, err
 	}
 	for _, advisor := range plan {
-		index := slices.IndexFunc(targets, func(c Connection) bool { return c.ID == advisor.ID })
-		_, present := listed[advisor.Model]
-		if index < 0 || !sameStepTarget(targets[index], advisor) || !matchesTier(advisor.Tier, saved.MinTier) || requireCatalog && !present {
-			return nil, ErrChanged
-		}
-		ok, err := eligible(ctx, tx, targets[index], saved.Harness, policy)
+		ok, err := eligible(ctx, tx, advisor, r.Harness, policy)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		if !ok || !listed.includes(advisor) {
 			return nil, ErrChanged
 		}
-		targets = targets[index+1:]
-	}
-	all, err := l.list(ctx, tx)
-	if err != nil {
-		return nil, err
+		if len(r.Gateways) > 0 {
+			ok, _, err := confirmed(ctx, tx, advisor, r.Harness)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, ErrChanged
+			}
+		}
 	}
 	options := StepPlan{}
 	live := map[string]bool{}
 	for _, c := range all {
-		_, present := listed[c.Model]
-		if !sameSubscription(c, lead) || !slices.Contains(tiers, c.Tier) || !c.Enabled || requireCatalog && !present {
+		if !slices.Contains(tiers, c.Tier) || !c.Enabled || !listed.includes(c) {
 			continue
 		}
 		ok, e := eligible(ctx, tx, c, r.Harness, policy)
@@ -173,8 +231,9 @@ func (l *Library) LaunchSteps(ctx context.Context, r Route, plan []Connection, r
 			continue
 		}
 		prev, exists := options[c.Tier]
-		// Prefer actual CLI observations, then the pinned lead, then stable ID order.
-		if !exists || real && !live[c.Tier] || real == live[c.Tier] && (c.ID == lead.ID || prev.ID != lead.ID && c.Model < prev.Model) {
+		// poolTargets visits subscriptions in route order. Within a tier
+		// and subscription, prefer observed CLI use, the lead, then model ID.
+		if !exists || c.GatewayID == prev.GatewayID && (real && !live[c.Tier] || real == live[c.Tier] && (c.ID == lead.ID || prev.ID != lead.ID && c.Model < prev.Model)) {
 			options[c.Tier] = c
 			live[c.Tier] = real
 		}
@@ -189,7 +248,7 @@ func (l *Library) LaunchSteps(ctx context.Context, r Route, plan []Connection, r
 		}
 	}
 	if len(options) == 0 {
-		return nil, fmt.Errorf("no confirmed step model for gateway %s", lead.GatewayID)
+		return nil, fmt.Errorf("no confirmed step model for route %s", r.ID)
 	}
 	return options, tx.Commit()
 }
@@ -408,7 +467,7 @@ func (s *stepSession) accept(r *stepReply) bool {
 			return false
 		}
 		s.child, s.delegation, s.tool = agent, r.id, ""
-	case "read", "grep", "glob", "edit", "write", "shell":
+	case "read", "grep", "glob", "edit", "write", "shell", "skill":
 		s.tool = r.id
 	default:
 		return false

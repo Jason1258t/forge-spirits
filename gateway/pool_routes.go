@@ -80,7 +80,7 @@ func (r Route) poolTargets(ctx context.Context, tx *sql.Tx, l *Library, h io.Wri
 		if err != nil {
 			return nil, err
 		}
-		if json.Unmarshal(raw, &g) != nil || g.ID != id || !slices.Contains(Supported(g.Format), r.Harness) {
+		if json.Unmarshal(raw, &g) != nil || g.ID != id || r.Delegate && g.Format != Chat || !slices.Contains(Supported(g.Format), r.Harness) {
 			return nil, ErrRoute
 		}
 		_ = json.NewEncoder(h).Encode([]string{id, g.binding()})
@@ -88,7 +88,7 @@ func (r Route) poolTargets(ctx context.Context, tx *sql.Tx, l *Library, h io.Wri
 			continue
 		}
 		for _, c := range all {
-			if c.GatewayID == id && c.BaseURL == g.BaseURL && c.KeyRef == g.KeyRef && c.Format == g.Format && matchesTier(c.Tier, r.MinTier) {
+			if c.GatewayID == id && c.BaseURL == g.BaseURL && c.KeyRef == g.KeyRef && c.Format == g.Format {
 				out = append(out, c)
 			}
 		}
@@ -101,8 +101,8 @@ func matchesTier(tier, minimum string) bool {
 	return minimum == "" || rank >= 0 && rank <= slices.Index(tiers, minimum)
 }
 
-// Resolve one candidate per subscription. The catalog guard may try the next
-// subscription before a launch. No relay ever receives a mixed plan.
+// Rank advisors only. Step profiles are selected independently from the
+// complete pinned pool, including models below the advisor minimum.
 func (r Route) ranked(ctx context.Context, tx *sql.Tx, plan []Connection) ([]Connection, error) {
 	best := map[string]Connection{}
 	actual := map[string]bool{}

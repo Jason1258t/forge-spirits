@@ -40,7 +40,7 @@ func (r Route) valid() bool {
 	if r.MinTier != "" && !slices.Contains(tiers, r.MinTier) {
 		return false
 	}
-	if len(r.Gateways) > 0 && (r.MinTier == "" || r.Connections == nil || len(r.Connections) != 0 || len(r.Gateways) > 16 || r.Delegate) {
+	if len(r.Gateways) > 0 && (r.MinTier == "" || r.Connections == nil || len(r.Connections) != 0 || len(r.Gateways) > 16) {
 		return false
 	}
 	for i, id := range r.Gateways {
@@ -263,7 +263,7 @@ func (l *Library) resolveRoute(ctx context.Context, id string, all bool) (Route,
 	}
 	var plan []Connection
 	for _, c := range targets {
-		if !matchesTier(c.Tier, r.MinTier) {
+		if !matchesTier(c.Tier, r.MinTier) || r.Delegate && !matchesTier(c.Tier, "A") {
 			continue
 		}
 		ok, e := eligible(ctx, tx, c, r.Harness, policy)

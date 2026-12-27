@@ -192,7 +192,11 @@ check(model("ModelMatrixItem"), {**item,"tier":"D"}, False)
 route_fields = example["RouteFields"]
 pool = {**route_fields,"connections":[],"gateways":["first","second"],"fallbackOnLimit":False,"minTier":"A"}
 check(model("RouteFields"),pool)
-for extra in ({"gateways":[]},{"gateways":["first","first"]},{"minTier":"D"},{"connections":["x"]},{"fallbackOnLimit":True},{"delegate":True}):
+delegated = {**pool,"harness":"opencode","delegate":True}
+check(model("RouteFields"),delegated)
+check(model("Route"),{**delegated,"id":"cloud","revision":2})
+check(model("RouteFields"),{**delegated,"harness":"codex"},False)
+for extra in ({"gateways":[]},{"gateways":["first","first"]},{"minTier":"D"},{"connections":["x"]},{"fallbackOnLimit":True},{"delegate":"true"}):
     check(model("RouteFields"),{**pool,**extra},False)
 route = {**route_fields, "id": "writer", "revision": 1}
 check(model("RoutePage"), {"items": [route]})

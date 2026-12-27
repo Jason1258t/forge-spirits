@@ -904,6 +904,27 @@
           "maxCalls",
           "timeoutSeconds"
         ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "delegate"
+              ],
+              "properties": {
+                "delegate": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "harness": {
+                  "const": "opencode"
+                }
+              }
+            }
+          }
+        ],
         "if": {
           "required": [
             "gateways"
@@ -919,9 +940,6 @@
             },
             "fallbackOnLimit": {
               "const": false
-            },
-            "delegate": {
-              "const": false
             }
           }
         },
@@ -934,7 +952,7 @@
         },
         "properties": {
           "gateways": {
-            "description": "Ordered subscriptions for pre-launch selection only.",
+            "description": "Ordered subscriptions for the advisor and the shared step matrix.",
             "minItems": 1,
             "type": "array",
             "maxItems": 16,
@@ -955,7 +973,7 @@
           },
           "delegate": {
             "type": "boolean",
-            "description": "Allow OpenCode step profiles from the same gateway and the requested tier or higher."
+            "description": "Allow OpenCode Chat steps on the approved route at the requested tier or higher."
           },
           "harness": {
             "type": "string",
@@ -999,6 +1017,27 @@
           "maxCalls",
           "timeoutSeconds"
         ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "delegate"
+              ],
+              "properties": {
+                "delegate": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "harness": {
+                  "const": "opencode"
+                }
+              }
+            }
+          }
+        ],
         "if": {
           "required": [
             "gateways"
@@ -1014,9 +1053,6 @@
             },
             "fallbackOnLimit": {
               "const": false
-            },
-            "delegate": {
-              "const": false
             }
           }
         },
@@ -1029,7 +1065,7 @@
         },
         "properties": {
           "gateways": {
-            "description": "Ordered subscriptions for pre-launch selection only.",
+            "description": "Ordered subscriptions for the advisor and the shared step matrix.",
             "minItems": 1,
             "type": "array",
             "maxItems": 16,
@@ -1050,7 +1086,7 @@
           },
           "delegate": {
             "type": "boolean",
-            "description": "Allow OpenCode step profiles from the same gateway and the requested tier or higher."
+            "description": "Allow OpenCode Chat steps on the approved route at the requested tier or higher."
           },
           "id": {
             "type": "string",

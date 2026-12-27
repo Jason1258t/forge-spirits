@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -39,6 +40,11 @@ func run() error {
 	timeout := flag.Duration("timeout", 10*time.Minute, "whole session deadline")
 	budget := flag.Int64("max-calls", 20, "maximum upstream POST requests")
 	skill := flag.String("instructions", "", "trusted instructions file outside project")
+	var files []string
+	flag.Func("skill", "trusted SKILL.md for OpenCode (repeatable)", func(path string) error {
+		files = append(files, path)
+		return nil
+	})
 	flag.Parse()
 	set := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -153,6 +159,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	skills := map[string]string{}
 	if *skill != "" {
 		f, e := os.Open(*skill)
 		if e != nil {
@@ -164,11 +171,28 @@ func run() error {
 			return e
 		}
 		prompt = instructions + "\n\n--- TASK ---\n" + prompt
+		if *id == "opencode" && filepath.Base(*skill) == "SKILL.md" && strings.HasPrefix(instructions, "---") {
+			if err := registerSkill(skills, instructions); err != nil {
+				return err
+			}
+		}
 	}
-	// Input can block. Freeze the step profiles only after reading it.
-	steps, err := lib.LaunchSteps(ctx, saved, plan, *catalog)
-	if err != nil {
-		return err
+	if len(files) > 0 && *id != "opencode" {
+		return errors.New("-skill requires OpenCode")
+	}
+	for _, path := range files {
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		body, err := read(f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		if err := registerSkill(skills, body); err != nil {
+			return err
+		}
 	}
 	stats := startAnalytics(*analyticsPath, *summary, *origin, *id, c.Model)
 	defer stats.finish()
@@ -183,7 +207,7 @@ func run() error {
 			// Only a complete initial 429 can still have an approved fallback.
 			// Stop the CLI before a slow observation write allows it to carry on
 			// after a truncated response or a provider error inside HTTP 200.
-			terminal := answered || o.Outcome == "unknown" || o.HTTPStatus != 429 || len(steps) > 0 && (calls >= *budget || calls >= int64(len(plan)))
+			terminal := answered || o.Outcome == "unknown" || o.HTTPStatus != 429 || saved.Delegate && (calls >= *budget || calls >= int64(len(plan)))
 			if terminal {
 				cancel()
 			}
@@ -205,11 +229,12 @@ func run() error {
 	session, stopSession := context.WithCancelCause(ctx)
 	defer stopSession(nil)
 	budgetErr := fmt.Errorf("gateway call budget exhausted (calls=%d/%d). Please verify tool effects before retrying.", *budget, *budget)
-	relay, err := gateway.StartStepRelay(ctx, plan, steps, *budget, observe, func() { stopSession(budgetErr) })
+	// Input can block. Freeze the step profiles only after reading it.
+	relay, steps, err := lib.StartRouteRelay(ctx, saved, plan, *catalog, *budget, observe, func() { stopSession(budgetErr) })
 	if err != nil {
 		return err
 	}
-	cfg := harness.Config{Isolate: *isolate, ID: *id, Binary: *binary, Dir: *dir, Model: c.Model, Format: c.Format, BaseURL: relay.BaseURL, APIKey: relay.Token}
+	cfg := harness.Config{Skills: skills, Isolate: *isolate, ID: *id, Binary: *binary, Dir: *dir, Model: c.Model, Format: c.Format, BaseURL: relay.BaseURL, APIKey: relay.Token}
 	if len(steps) > 0 {
 		cfg.StepTiers = map[string]string{}
 		for tier, target := range steps {

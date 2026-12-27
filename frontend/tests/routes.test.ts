@@ -66,3 +66,25 @@ test('routes · demo replay keeps a single mutation after lost response', async 
     vi.unstubAllGlobals()
   }
 })
+
+test('subscription and pooled routes share OpenCode step profiles', () => {
+  const library = ['one', 'two'].map((gatewayId) => ({
+    ...seedLibrary().find((c) => c.id === 'forge')!,
+    id: gatewayId,
+    gatewayId,
+    format: 'openai-chat' as const,
+  }))
+  for (const gateways of [['one'], ['one', 'two']]) {
+    const fields = { ...draft, connections: [], gateways, minTier: 'A' as const, delegate: true }
+    expect(routeFields(fields)).toEqual(fields)
+    expect(chainError(fields, library)).toBeUndefined()
+    expect(routePage({ items: [{ ...item, ...fields }] })[0].delegate).toBe(true)
+    expect(() => routeFields({ ...fields, harness: 'deepseek' })).toThrow()
+    expect(
+      chainError(
+        fields,
+        library.map((c) => ({ ...c, format: 'openai-responses' })),
+      ),
+    ).toContain('OpenAI Chat')
+  }
+})

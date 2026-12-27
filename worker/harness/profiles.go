@@ -13,7 +13,7 @@ func profiles(steps map[string]string, agents, models map[string]any) error {
 	}
 	deny := permission("*", "deny")
 	locked := []map[string]string{deny}
-	for _, action := range []string{"execute", "webfetch", "websearch", "question", "skill"} {
+	for _, action := range []string{"execute", "webfetch", "websearch", "question"} {
 		locked = append(locked, map[string]string{"action": action, "resource": "*", "effect": "deny"})
 	}
 	permissions := locked
