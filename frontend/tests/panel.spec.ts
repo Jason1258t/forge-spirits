@@ -160,3 +160,11 @@ test('доступность рабочей области, машин и фор
     expect(result.violations.map((v) => [v.id, v.nodes.map((n) => n.failureSummary)])).toEqual([])
   }
 })
+
+test('объяснение резерва видно рядом с загрузкой исполнителя', async ({ page }) => {
+  await page.goto('/?case=held')
+  await btn(page, 'Исполнители').click()
+  await expect(page.getByText(/Проверьте attempt inspect/)).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByText(/Проверьте attempt inspect/)).toBeVisible()
+})

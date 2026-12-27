@@ -262,6 +262,7 @@ export function WorkerCard({
   if (query.error) return <ErrorBox error={query.error} retry={query.refetch} />
   if (!query.data) return <Loading />
   const { worker: w, modules, metrics: m } = query.data
+  const notice = modules.find((m) => m.id === 'contractor' && m.health === 'degraded')?.detail
   if (w.workerId !== id) return <ErrorBox error={new Error('Снимок другого исполнителя')} />
   return (
     <section className={s.panel}>
@@ -291,6 +292,12 @@ export function WorkerCard({
         </span>
         <b>{w.queued}</b>
       </div>
+      {notice && (
+        <small data-color="orange" role="status" style={{ overflowWrap: 'anywhere' }}>
+          {!w.eventsOnline && 'Последний снимок. '}
+          {notice}
+        </small>
+      )}
       <div className={s.table}>
         <span>
           <Waypoints />

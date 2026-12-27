@@ -214,6 +214,14 @@ func readHistory[T any](ctx context.Context, w *Worker, op, id string, read func
 // Caller holds w.mu. The checkpoint, not a YAML entry, owns this deployment.
 func (w *Worker) modules() []config.Module {
 	modules := w.cfg.Registry()
+	if held := w.interruptedSlots(); held > 0 {
+		for i, m := range modules {
+			if m.ID == "contractor" && m.Health == "ready" {
+				modules[i].Health = "degraded"
+				modules[i].Detail = fmt.Sprintf("Мест в резерве после прерывания — %d из %d. На паузе проверьте попытку через attempt inspect. До сверки последствий не повторяйте запуск.", held, w.supervisor.limit)
+			}
+		}
+	}
 	if a := w.durable.Attachments; a.Revision > 0 && a.Source != "off" {
 		modules = append(modules, config.Module{ID: "attachments", Name: a.Source, Version: "1", Health: "ready", Detail: "Private attachments"})
 	}

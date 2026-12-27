@@ -400,6 +400,18 @@ type State struct {
 	Reason      string           `json:"reason,omitempty"`
 }
 
+// Count only interrupted Git executions that still own a Contractor slot.
+// An unknown delivery or a queued review follows a different recovery path.
+func (w *Worker) interruptedSlots() int {
+	n := 0
+	for _, a := range w.durable.Attempts {
+		if a.lostProcess() {
+			n++
+		}
+	}
+	return n
+}
+
 func (w *Worker) stateView() State {
 	mode := "standalone"
 	if w.cfg.Backend != nil {
@@ -424,6 +436,8 @@ func (w *Worker) stateView() State {
 		s.Reason = w.provisioner.resourceReason
 	case w.provisioner.excluded > 0:
 		s.Reason = "queued project outside contractor profile"
+	case s.Reserved >= w.supervisor.limit && w.interruptedSlots() > 0:
+		s.Reason = "interrupted attempt holds capacity"
 	case s.Reserved >= w.supervisor.limit:
 		s.Reason = "at capacity"
 	case s.Blocked > 0:

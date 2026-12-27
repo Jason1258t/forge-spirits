@@ -140,6 +140,9 @@ func testGitContractorCLI(t *testing.T, delivery bool, crashDir string) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if crashDir != "" {
+		origin = bytes.Replace(origin, []byte("maxContractors: 2"), []byte("maxContractors: 1"), 1)
+	}
 	modules := "modules: [{id: contractor, enabled: true, configFile: contractor.yaml}]"
 	if delivery {
 		modules = strings.TrimSuffix(modules, "]") + ", {id: delivery, enabled: true, configFile: plan.json}]"
@@ -275,7 +278,28 @@ envAllow: [FORGE_FIXTURE_TOKEN]
 			waitFor(func() bool { return call("status").Run() == nil })
 		}
 		start()
+		checkHold := func(held bool) {
+			t.Helper()
+			var modules []config.Module
+			read(&modules, "module", "list")
+			for _, m := range modules {
+				if m.ID == "contractor" {
+					if (m.Health == "degraded") != held || strings.Contains(m.Detail, "attempt inspect") != held || strings.Contains(m.Detail, id) {
+						t.Fatal("wrong recovery notice", m)
+					}
+					return
+				}
+			}
+			t.Fatal("contractor missing")
+		}
+		var initial fs.State
+		read(&initial, "status")
+		if initial.Active != 0 || initial.Reserved != 1 || initial.Reason != "interrupted attempt holds capacity" {
+			t.Fatal(initial)
+		}
+		checkHold(true)
 		cli("pause")
+		checkHold(true)
 		refuse := func(args ...string) {
 			t.Helper()
 			if call(args...).Run() == nil {
@@ -321,6 +345,7 @@ envAllow: [FORGE_FIXTURE_TOKEN]
 			t.Fatal(state)
 		}
 		cli(flags...)
+		checkHold(false)
 		cli("stop")
 		if e = server.Wait(); e != nil {
 			t.Fatal(e)

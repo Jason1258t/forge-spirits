@@ -376,7 +376,13 @@ export function createDemo(
       return {
         worker,
         cursor: 'w' + db.seq,
-        modules: [{ id: 'runner', name: 'Contractor', version: '1.0.0', health: 'ready' }],
+        modules:
+          scenario === 'held' && worker.workerId === 'w1'
+            ? [{
+                id: 'contractor', name: 'Git Contractor', version: '1', health: 'degraded',
+                detail: 'Мест в резерве после прерывания — 1 из 2. Проверьте attempt inspect.',
+              }]
+            : [{ id: 'runner', name: 'Contractor', version: '1.0.0', health: 'ready' }],
         metrics: {
           windowStart: sample.Snapshot.worker.observedAt,
           windowEnd: worker.observedAt,
