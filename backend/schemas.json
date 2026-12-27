@@ -376,6 +376,14 @@
           "observedAt"
         ],
         "properties": {
+          "tier": {
+            "$ref": "#/components/schemas/ModelTier"
+          },
+          "tierRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "diagnostic": {
             "$ref": "#/components/schemas/Diagnostic"
           },
@@ -713,6 +721,42 @@
           }
         }
       },
+      "ModelTier": {
+        "type": "string",
+        "enum": [
+          "S",
+          "A",
+          "B",
+          "C",
+          "specialist"
+        ]
+      },
+      "TierChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tier",
+          "tierRevision"
+        ],
+        "properties": {
+          "tier": {
+            "type": "string",
+            "enum": [
+              "S",
+              "A",
+              "B",
+              "C",
+              "specialist",
+              ""
+            ]
+          },
+          "tierRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
       "ConnectionFields": {
         "type": "object",
         "additionalProperties": false,
@@ -775,6 +819,14 @@
           "harnesses"
         ],
         "properties": {
+          "tier": {
+            "$ref": "#/components/schemas/ModelTier"
+          },
+          "tierRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "gatewayId": {
             "type": "string",
             "minLength": 1
@@ -853,6 +905,10 @@
           "timeoutSeconds"
         ],
         "properties": {
+          "delegate": {
+            "type": "boolean",
+            "description": "Allow OpenCode step profiles from the same gateway and the requested tier or higher."
+          },
           "harness": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
@@ -897,6 +953,10 @@
           "timeoutSeconds"
         ],
         "properties": {
+          "delegate": {
+            "type": "boolean",
+            "description": "Allow OpenCode step profiles from the same gateway and the requested tier or higher."
+          },
           "id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"

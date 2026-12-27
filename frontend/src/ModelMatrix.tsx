@@ -1,11 +1,23 @@
+import { TierPicker } from './TierPicker'
 import { TestResult, ModelDetails, WireStats } from './Gateways'
-import { useEffect, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, FlaskConical, Minus, RefreshCw, Search, Table2 } from 'lucide-react'
 import { api } from './api'
 import { harnessName, harnessNames, providerNames, type Connection } from './library'
-import { HarnessSelect, ModuleError, useCatalogProbe } from './libraryUi'
-import { catalogStates, inferenceReasons, inferenceStates, routeView, type ModelEntry } from './matrix'
+import { HarnessSelect, ModuleError, useCatalogProbe, ModelSort, useExclusionClock } from './libraryUi'
+import {
+  availability,
+  compareModels,
+  type ModelOrder,
+  tierNames,
+  tierLabel,
+  catalogStates,
+  inferenceReasons,
+  inferenceStates,
+  routeView,
+  type ModelEntry,
+} from './matrix'
 import { demo, Problem } from './types'
 import { ErrorBox, Loading, Select } from './ui'
 import s from './style.module.css'
@@ -75,26 +87,6 @@ function Calls({ calls }: Pick<ReturnType<typeof routeView>, 'calls'>) {
   })
 }
 
-// Expire a displayed exclusion locally without polling or retrying a model call.
-function useExclusionClock(rows: ModelEntry[]) {
-  const [, tick] = useState(0)
-  const now = Date.now()
-  let next = Infinity
-  for (const row of rows) {
-    for (const call of row.inference ?? []) {
-      if (!call.retryAfter) continue
-      const end = Date.parse(call.retryAfter)
-      if (end > now) next = Math.min(next, end)
-    }
-  }
-  useEffect(() => {
-    if (!Number.isFinite(next)) return
-    const timer = setTimeout(() => tick((n) => n + 1), Math.min(next - Date.now(), 2_147_483_647))
-    return () => clearTimeout(timer)
-  }, [next, now])
-  return now
-}
-
 function Catalog({ row }: { row: ModelEntry }) {
   const [label, color] = catalogStates[row.status]
   return (
@@ -112,6 +104,9 @@ export function ModelMatrix() {
   const [text, search] = useState('')
   const [cli, choose] = useState('')
   const [status, filter] = useState('')
+  const [order, sort] = useState<ModelOrder>('tier')
+  const [tier, selectTier] = useState('')
+  const [onlyReady, setReady] = useState(false)
   const [outcome, setOutcome] = useState('')
   const rows = matrix.data ?? []
   const now = useExclusionClock(rows)
@@ -125,6 +120,7 @@ export function ModelMatrix() {
   const visible = rows
     .filter(
       (row) =>
+        (!tier || (row.tier ?? 'none') === tier) &&
         (!gateway || byId.get(row.connectionId)?.gatewayId === gateway) &&
         (!cli || row.harnesses.includes(cli)) &&
         (!status || row.status === status) &&
@@ -137,13 +133,14 @@ export function ModelMatrix() {
     )
     .map((row) => routeView(row, cli, now))
     .filter((view) => !outcome || (outcome === 'success' ? view.successful : view.excluded))
-    .sort((a, b) => a.priority - b.priority || b.lastSuccess - a.lastSuccess)
+    .filter((view) => !onlyReady || availability(view) === 0)
   const groups = new Map<string, typeof visible>()
   for (const view of visible) {
     const key = byId.get(view.row.connectionId)?.gatewayId ?? ''
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(view)
   }
+  for (const entries of groups.values()) entries.sort((a, b) => compareModels(a, b, order))
   function refresh() {
     void matrix.refetch()
     void library.refetch()
@@ -180,6 +177,28 @@ export function ModelMatrix() {
             }}
           />
         </label>
+        <ModelSort order={order} change={sort} />
+        {pools.size > 0 && (
+          <Select
+            label="Фильтр по тиру"
+            value={tier}
+            onChange={(v) => {
+              selectTier(v)
+              collapse([])
+            }}
+            content={
+              tier ? tierLabel(tier === 'none' ? undefined : (tier as ModelEntry['tier'])) : 'Все тиры'
+            }
+          >
+            <option value="">Все тиры</option>
+            {Object.keys(tierNames).map((t) => (
+              <option key={t} value={t}>
+                {tierLabel(t as ModelEntry['tier'])}
+              </option>
+            ))}
+            <option value="none">Без тира</option>
+          </Select>
+        )}
         <HarnessSelect value={cli} change={choose} options={harnesses} />
         {(pools.size > 0 || gateway) && (
           <Select
@@ -224,6 +243,19 @@ export function ModelMatrix() {
           <option value="success">С успехом</option>
           <option value="excluded">Исключены</option>
         </Select>
+        {pools.size > 0 && (
+          <button
+            className={s.outline}
+            aria-pressed={onlyReady}
+            onClick={() => {
+              setReady(!onlyReady)
+              collapse([])
+            }}
+          >
+            <Check />
+            Только с ответом
+          </button>
+        )}
       </div>
       {matrix.error ? (
         <ModuleError error={matrix.error} retry={refresh} />
@@ -242,6 +274,8 @@ export function ModelMatrix() {
                 selectGateway('')
                 filter('')
                 setOutcome('')
+                selectTier('')
+                setReady(false)
               }}
             >
               Сбросить фильтры
@@ -253,9 +287,13 @@ export function ModelMatrix() {
       ) : (
         <>
           <p className={c.legend}>
-            В каждой группе сначала идут подключения с успешным вызовом выбранного CLI, от новых к
-            старым. Исключённые и выключенные — в конце. Сортировка не меняет маршруты. Время местное.
-            Последний вызов относится к подключению и CLI без привязки к задаче.
+            {order === 'tier'
+              ? 'Внутри каждого тира сначала идут доступные модели. '
+              : order === 'availability'
+                ? 'Сначала идут доступные модели независимо от тира. '
+                : ''}
+            Доступность определяем по последнему тесту или вызову выбранного CLI с учётом допуска и
+            временных исключений. Сортировка не меняет маршруты.
           </p>
           {library.error && <ErrorBox error={library.error} retry={library.refetch} />}
           <div className={c.matrix}>
@@ -284,84 +322,99 @@ export function ModelMatrix() {
                               )
                             }}
                           >
-                            {hidden ? '▸' : '▾'} {first?.name} · {entries.length} · {first?.baseUrl}
+                            {hidden ? '▸' : '▾'} {first?.name} · с ответом{' '}
+                            {entries.filter((x) => availability(x) === 0).length} из {entries.length} ·{' '}
+                            {first?.baseUrl}
                           </button>
                         </th>
                       </tr>
                     )}
                     {!hidden &&
-                      entries.map(({ row, calls }) => {
+                      entries.map(({ row, calls }, i) => {
                         const found = byId.get(row.connectionId)
                         const item = found?.model === row.model ? found : undefined
                         return (
-                          <tr key={JSON.stringify([row.connectionId, row.model])}>
-                            <th scope="row">
-                              {item?.gatewayId ? (
-                                <>
-                                  <ModelDetails item={item} />
-                                  <small>
-                                    Контекст / выход · {item.info?.contextTokens ?? '—'} /{' '}
-                                    {item.info?.outputTokens ?? '—'}
-                                  </small>
-                                </>
-                              ) : (
-                                <>
-                                  {row.model}
-                                  <code>{row.connectionId}</code>
-                                </>
+                          <Fragment key={JSON.stringify([row.connectionId, row.model])}>
+                            {group &&
+                              order === 'tier' &&
+                              (i === 0 || entries[i - 1].row.tier !== row.tier) && (
+                                <tr className={c.tierHeading}>
+                                  <th colSpan={4}>
+                                    {tierLabel(row.tier)}
+                                    {row.tier && ' · ' + tierNames[row.tier]}
+                                  </th>
+                                </tr>
                               )}
-                              <small>
-                                {row.enabled ? 'Подключение включено' : 'Подключение выключено'}
-                              </small>
-                            </th>
-                            <td className={c.compatible}>
-                              <span className={c.mobileTitle}>Совместимость</span>
-                              <div>
-                                {(group ? row.harnesses : harnesses).map((h) => {
-                                  const supported = row.harnesses.includes(h)
-                                  const Icon = supported ? Check : Minus
-                                  return (
-                                    <span key={h} data-selected={h === cli}>
-                                      <span>{harnessName(h)}</span>
-                                      <Icon
-                                        role="img"
-                                        aria-label={supported ? 'Совместимо' : 'Несовместимо'}
-                                        data-color={supported ? 'green' : 'muted'}
-                                      />
-                                    </span>
-                                  )
-                                })}
-                              </div>
-                            </td>
-                            <td className={c.catalog}>
-                              <span className={c.mobileTitle}>Каталог и время проверки</span>
-                              {group ? (
-                                <>
-                                  <strong title={row.detail} data-color={catalogStates[row.status][1]}>
-                                    {catalogStates[row.status][0]}
-                                  </strong>
-                                  {row.observedAt && <LocalTime value={row.observedAt} />}
-                                  <small>Тест генерации</small>
-                                  <TestResult value={row.diagnostic} />
-                                </>
-                              ) : (
-                                <>
-                                  <Catalog row={row} />
-                                  <div className={c.probe}>
-                                    {library.isPending ? (
-                                      <Loading />
-                                    ) : (
-                                      <Probe key={item?.revision} item={item} detail={row.detail} />
-                                    )}
-                                  </div>
-                                </>
-                              )}
-                            </td>
-                            <td className={c.inference}>
-                              <span className={c.mobileTitle}>Последний вызов модели по CLI</span>
-                              <Calls calls={calls} />
-                            </td>
-                          </tr>
+                            <tr>
+                              <th scope="row">
+                                {item?.gatewayId ? (
+                                  <>
+                                    <ModelDetails item={item} />
+                                    <TierPicker item={item} />
+                                    <small>
+                                      Контекст / выход · {item.info?.contextTokens ?? '—'} /{' '}
+                                      {item.info?.outputTokens ?? '—'}
+                                    </small>
+                                  </>
+                                ) : (
+                                  <>
+                                    {row.model}
+                                    <code>{row.connectionId}</code>
+                                  </>
+                                )}
+                                <small>
+                                  {row.enabled ? 'Подключение включено' : 'Подключение выключено'}
+                                </small>
+                              </th>
+                              <td className={c.compatible}>
+                                <span className={c.mobileTitle}>Совместимость</span>
+                                <div>
+                                  {(group ? row.harnesses : harnesses).map((h) => {
+                                    const supported = row.harnesses.includes(h)
+                                    const Icon = supported ? Check : Minus
+                                    return (
+                                      <span key={h} data-selected={h === cli}>
+                                        <span>{harnessName(h)}</span>
+                                        <Icon
+                                          role="img"
+                                          aria-label={supported ? 'Совместимо' : 'Несовместимо'}
+                                          data-color={supported ? 'green' : 'muted'}
+                                        />
+                                      </span>
+                                    )
+                                  })}
+                                </div>
+                              </td>
+                              <td className={c.catalog}>
+                                <span className={c.mobileTitle}>Каталог и время проверки</span>
+                                {group ? (
+                                  <>
+                                    <strong title={row.detail} data-color={catalogStates[row.status][1]}>
+                                      {catalogStates[row.status][0]}
+                                    </strong>
+                                    {row.observedAt && <LocalTime value={row.observedAt} />}
+                                    <small>Тест генерации</small>
+                                    <TestResult value={row.diagnostic} />
+                                  </>
+                                ) : (
+                                  <>
+                                    <Catalog row={row} />
+                                    <div className={c.probe}>
+                                      {library.isPending ? (
+                                        <Loading />
+                                      ) : (
+                                        <Probe key={item?.revision} item={item} detail={row.detail} />
+                                      )}
+                                    </div>
+                                  </>
+                                )}
+                              </td>
+                              <td className={c.inference}>
+                                <span className={c.mobileTitle}>Последний вызов модели по CLI</span>
+                                <Calls calls={calls} />
+                              </td>
+                            </tr>
+                          </Fragment>
                         )
                       })}
                   </tbody>

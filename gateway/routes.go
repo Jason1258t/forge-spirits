@@ -21,6 +21,7 @@ var (
 // Route is operator-owned. The connection editor cannot grant a route access
 // to a different endpoint, model or credential by editing a referenced ID.
 type Route struct {
+	Delegate        bool     `json:"delegate,omitempty"`
 	ID              string   `json:"id"`
 	Harness         string   `json:"harness"`
 	Connections     []string `json:"connections"`
@@ -31,7 +32,7 @@ type Route struct {
 }
 
 func (r Route) valid() bool {
-	if !idRE.MatchString(r.ID) || r.Revision < 0 || len(r.Connections) == 0 || len(r.Connections) > 16 || r.FallbackOnLimit && len(r.Connections) < 2 || r.MaxCalls < 1 || r.MaxCalls > 10000 || r.TimeoutSeconds < 1 || r.TimeoutSeconds > 86400 {
+	if r.Delegate && r.Harness != "opencode" || !idRE.MatchString(r.ID) || r.Revision < 0 || len(r.Connections) == 0 || len(r.Connections) > 16 || r.FallbackOnLimit && len(r.Connections) < 2 || r.MaxCalls < 1 || r.MaxCalls > 10000 || r.TimeoutSeconds < 1 || r.TimeoutSeconds > 86400 {
 		return false
 	}
 	for i, id := range r.Connections {
@@ -76,7 +77,7 @@ func (r Route) targets(ctx context.Context, tx *sql.Tx, l *Library) ([]Connectio
 		if len(out) > 0 && (out[0].GatewayID != c.GatewayID || r.FallbackOnLimit && out[0].Format != c.Format) {
 			return nil, nil, ErrRoute
 		}
-		if c.ID != id || !slices.Contains(c.Harnesses, r.Harness) {
+		if r.Delegate && (c.GatewayID == "" || c.Format != Chat || c.Tier != "S" && c.Tier != "A") || c.ID != id || !slices.Contains(c.Harnesses, r.Harness) {
 			return nil, nil, ErrRoute
 		}
 		out = append(out, c)

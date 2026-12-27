@@ -48,10 +48,12 @@ type Fields struct {
 	Revision int64  `json:"revision"`
 }
 type Connection struct {
-	Info      *ModelInfo `json:"info,omitempty"`
-	GatewayID string     `json:"gatewayId,omitempty"`
-	keyDir    string
-	ID        string `json:"id"`
+	Tier         string     `json:"tier,omitempty"`
+	TierRevision int64      `json:"tierRevision,omitempty"`
+	Info         *ModelInfo `json:"info,omitempty"`
+	GatewayID    string     `json:"gatewayId,omitempty"`
+	keyDir       string
+	ID           string `json:"id"`
 	Fields
 	Harnesses []string `json:"harnesses"`
 }
@@ -78,7 +80,7 @@ func (c Connection) validate() error {
 	if (c.Format == Messages) == strings.HasSuffix(u.Path, "/v1") {
 		return ErrInvalid
 	}
-	if !idRE.MatchString(c.ID) || len(c.Name) > 128 || strings.TrimSpace(c.Name) == "" || strings.ContainsAny(c.Name, "\r\n\x00") || len(Supported(c.Format)) == 0 || !(refRE.MatchString(c.KeyRef) || localRef.MatchString(c.KeyRef) && c.GatewayID != "") || !modelRE.MatchString(c.Model) || c.Revision < 0 {
+	if !validTier(c.Tier) || c.TierRevision < 0 || !idRE.MatchString(c.ID) || len(c.Name) > 128 || strings.TrimSpace(c.Name) == "" || strings.ContainsAny(c.Name, "\r\n\x00") || len(Supported(c.Format)) == 0 || !(refRE.MatchString(c.KeyRef) || localRef.MatchString(c.KeyRef) && c.GatewayID != "") || !modelRE.MatchString(c.Model) || c.Revision < 0 {
 		return ErrInvalid
 	}
 	return nil

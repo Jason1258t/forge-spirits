@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { modelEntries, routeView, type ModelEntry } from '../src/matrix'
+import { availability, compareModels, modelEntries, routeView, type ModelEntry } from '../src/matrix'
 
 const row: ModelEntry = {
   connectionId: 'local',
@@ -92,4 +92,50 @@ test('model matrix · only the latest compatible outcome counts, regardless of c
   ]) {
     expect(routeView(candidate, '', end - 1).successful).toBe(false)
   }
+})
+
+test('availability · newest evidence, admission and active CLI exclusion take precedence', () => {
+  const now = Date.parse(success.observedAt)
+  const view = (
+    status: 'success' | 'unknown' | 'error',
+    http: number,
+    extra: Partial<ModelEntry> = {},
+  ) =>
+    routeView(
+      { ...row, diagnostic: { status, http, observedAt: success.observedAt, latencyMs: 1 }, ...extra },
+      'opencode',
+      now,
+    )
+  const blocked = view('success', 200, {
+    inference: [{ ...success, status: 'error', retryAfter: '2026-03-01T04:30:00Z' }],
+  })
+  const off = view('success', 200, { enabled: false })
+  const ok = view('success', 200, { status: 'stale', tier: 'C' })
+  const limited = view('error', 429)
+  const unknown = view('unknown', 0)
+  const fail = view('error', 404, { tier: 'S' })
+  const fresh = routeView(row, 'opencode', now)
+  const rows = [off, blocked, fail, limited, unknown, fresh, ok]
+  expect(rows.toSorted((a, b) => compareModels(a, b, 'availability'))).toEqual([
+    ok,
+    fresh,
+    unknown,
+    limited,
+    fail,
+    blocked,
+    off,
+  ])
+  expect(rows.toSorted((a, b) => compareModels(a, b, 'tier'))[0]).toBe(fail)
+  expect(
+    availability(
+      view('error', 404, { inference: [{ ...success, observedAt: '2026-03-01T04:07:00Z' }] }),
+    ),
+  ).toBe(0)
+  expect(
+    availability(
+      view('success', 200, {
+        inference: [{ ...success, status: 'error', observedAt: '2026-03-01T04:07:00Z' }],
+      }),
+    ),
+  ).not.toBe(0)
 })

@@ -38,6 +38,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/connections/{connectionId}/tier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setModelTier"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/gateways/{connectionId}": {
         parameters: {
             query?: never;
@@ -520,6 +536,8 @@ export interface components {
             observedAt: string;
         };
         ModelMatrixItem: {
+            tier?: components["schemas"]["ModelTier"];
+            tierRevision?: number;
             diagnostic?: components["schemas"]["Diagnostic"];
             connectionId: string;
             model: string;
@@ -602,6 +620,13 @@ export interface components {
             outputTokens?: number;
             created?: number;
         };
+        /** @enum {string} */
+        ModelTier: "S" | "A" | "B" | "C" | "specialist";
+        TierChange: {
+            /** @enum {string} */
+            tier: "S" | "A" | "B" | "C" | "specialist" | "";
+            tierRevision: number;
+        };
         ConnectionFields: {
             name: string;
             /** @enum {string} */
@@ -613,6 +638,8 @@ export interface components {
             revision: number;
         };
         Connection: {
+            tier?: components["schemas"]["ModelTier"];
+            tierRevision?: number;
             gatewayId?: string;
             info?: components["schemas"]["ModelInfo"];
             id: string;
@@ -630,6 +657,8 @@ export interface components {
             items: components["schemas"]["Connection"][];
         };
         RouteFields: {
+            /** @description Allow OpenCode step profiles from the same gateway and the requested tier or higher. */
+            delegate?: boolean;
             harness: string;
             /** @description Connection IDs in priority order, preferred first. */
             connections: string[];
@@ -639,6 +668,8 @@ export interface components {
             timeoutSeconds: number;
         };
         Route: {
+            /** @description Allow OpenCode step profiles from the same gateway and the requested tier or higher. */
+            delegate?: boolean;
             id: string;
             revision: number;
             harness: string;
@@ -972,6 +1003,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GatewayPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setModelTier: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TierChange"];
+            };
+        };
+        responses: {
+            /** @description Operator classification for this target. Does not change its observations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
                 };
             };
             default: components["responses"]["Error"];

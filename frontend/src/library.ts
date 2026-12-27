@@ -83,7 +83,9 @@ export function connection(raw: Connection): Connection {
     id: raw.id,
     ...fields(raw, !!raw.gatewayId),
     harnesses: raw.harnesses,
-    ...(raw.gatewayId ? { gatewayId: raw.gatewayId, info: raw.info } : {}),
+    ...(raw.gatewayId
+      ? { gatewayId: raw.gatewayId, info: raw.info, tier: raw.tier, tierRevision: raw.tierRevision }
+      : {}),
   }
 }
 export function observation(row: Observation): Observation {

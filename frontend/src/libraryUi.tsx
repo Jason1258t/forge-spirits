@@ -1,3 +1,5 @@
+import { useState, useEffect } from 'react'
+import { sortModes, type ModelOrder, type ModelEntry } from './matrix'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Network, RefreshCw, Unplug } from 'lucide-react'
 import { api } from './api'
@@ -75,4 +77,47 @@ export function HarnessSelect({
       ))}
     </Select>
   )
+}
+
+export function ModelSort({
+  order,
+  change,
+}: {
+  order: ModelOrder
+  change: (order: ModelOrder) => void
+}) {
+  return (
+    <Select
+      label="Сортировка моделей"
+      value={order}
+      onChange={(v) => change(v as ModelOrder)}
+      content={sortModes[order]}
+    >
+      {Object.entries(sortModes).map(([v, label]) => (
+        <option key={v} value={v}>
+          {label}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+// Expire a displayed exclusion locally without polling or retrying a model call.
+export function useExclusionClock(rows: ModelEntry[]) {
+  const [, tick] = useState(0)
+  const now = Date.now()
+  let next = Infinity
+  for (const row of rows) {
+    for (const call of row.inference ?? []) {
+      if (!call.retryAfter) continue
+      const end = Date.parse(call.retryAfter)
+      if (end > now) next = Math.min(next, end)
+    }
+  }
+  useEffect(() => {
+    if (!Number.isFinite(next)) return
+    const timer = setTimeout(() => tick((n) => n + 1), Math.min(next - Date.now(), 2_147_483_647))
+    return () => clearTimeout(timer)
+  }, [next, now])
+  return now
 }

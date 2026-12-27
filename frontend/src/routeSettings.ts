@@ -16,6 +16,14 @@ export function chainError(fields: RouteFields, library: Connection[]) {
     if (!target) return 'Нет подключения ' + connections[i] + '. Уберите его из цепочки.'
     if (target.gatewayId !== targets[0]?.gatewayId)
       return 'Выберите модели одного шлюза для всей цепочки.'
+    if (
+      fields.delegate &&
+      (!target.gatewayId ||
+        harness !== 'opencode' ||
+        target.format !== 'openai-chat' ||
+        !['S', 'A'].includes(target.tier ?? ''))
+    )
+      return 'Для делегирования нужны OpenCode и ведущие модели тира S или A одного шлюза OpenAI Chat.'
     if (!target.harnesses.includes(harness))
       return target.name + ' не поддерживает ' + harnessName(harness) + '.'
   }
@@ -32,13 +40,21 @@ export function routeFields(value: RouteFields): RouteFields {
     !validLimit(connections.length, limits.connections) ||
     !connections.every((id) => typeof id === 'string' && routeId.test(id)) ||
     new Set(connections).size !== connections.length ||
+    (value.delegate !== undefined && typeof value.delegate !== 'boolean') ||
     typeof fallbackOnLimit !== 'boolean' ||
     (fallbackOnLimit && connections.length < 2) ||
     !validLimit(maxCalls, limits.calls) ||
     !validLimit(timeoutSeconds, limits.seconds)
   )
     throw new Error('Проверьте исполнителя, цепочку подключений и лимиты маршрута.')
-  return { harness, connections, fallbackOnLimit, maxCalls, timeoutSeconds }
+  return {
+    harness,
+    connections,
+    fallbackOnLimit,
+    maxCalls,
+    timeoutSeconds,
+    ...(value.delegate ? { delegate: true } : {}),
+  }
 }
 
 export function route(value: Route): Route {

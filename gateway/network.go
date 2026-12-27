@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -197,11 +198,43 @@ func StartRoutes(ctx context.Context, routes []Connection, limit int64, observe 
 // the local call limit. The final permitted call can still complete normally.
 // stop runs under the relay lock and must not block or close the relay.
 func StartRoutesWithBudgetStop(ctx context.Context, routes []Connection, limit int64, observe func(Observation), stop func()) (*Relay, error) {
+	return StartStepRelay(ctx, routes, nil, limit, observe, stop)
+}
+
+// StartStepRelay pins the advisor and each native OpenCode profile to a single
+// target. All profiles share the deadline, first-request guard and POST budget.
+func StartStepRelay(ctx context.Context, routes []Connection, steps StepPlan, limit int64, observe func(Observation), stop func()) (*Relay, error) {
 	if len(routes) == 0 || limit < 1 {
 		return nil, ErrInvalid
 	}
 	routes = append([]Connection(nil), routes...)
 	c := routes[0]
+	advisorCount := len(routes)
+	slots := map[string]int{}
+	if len(steps) > 0 {
+		if c.GatewayID == "" || c.Format != Chat {
+			return nil, ErrInvalid
+		}
+		for _, lead := range routes {
+			if lead.Tier != "S" && lead.Tier != "A" {
+				return nil, ErrInvalid
+			}
+		}
+		for tier, step := range steps {
+			name := "forge-tier-" + strings.ToLower(tier)
+			if name == c.Model || !slices.Contains(tiers, tier) || !slices.Contains(tiers, step.Tier) || slices.Index(tiers, step.Tier) > slices.Index(tiers, tier) || step.GatewayID != c.GatewayID || step.BaseURL != c.BaseURL || step.KeyRef != c.KeyRef || !step.Enabled || step.Format != Chat {
+				return nil, ErrInvalid
+			}
+			i := slices.IndexFunc(routes, func(r Connection) bool { return r.ID == step.ID })
+			if i < 0 {
+				i = len(routes)
+				routes = append(routes, step)
+			} else if routes[i].fingerprint() != step.fingerprint() || routes[i].Tier != step.Tier {
+				return nil, ErrInvalid
+			}
+			slots[name] = i
+		}
+	}
 	policy, err := LoadEgress()
 	if err != nil {
 		return nil, err
@@ -225,7 +258,7 @@ func StartRoutesWithBudgetStop(ctx context.Context, routes []Connection, limit i
 		keys[i] = k
 	}
 	var serial sync.Mutex
-	current := 0
+	advisor := 0
 	first := true
 	blocked := false
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
@@ -268,9 +301,31 @@ func StartRoutesWithBudgetStop(ctx context.Context, routes []Connection, limit i
 		}
 		var payload map[string]json.RawMessage
 		var model string
-		if json.Unmarshal(b, &payload) != nil || json.Unmarshal(payload["model"], &model) != nil || model != c.Model {
+		if json.Unmarshal(b, &payload) != nil || json.Unmarshal(payload["model"], &model) != nil {
 			deny(400)
 			return
+		}
+		slot, child := slots[model]
+		if !child && model != c.Model {
+			deny(400)
+			return
+		}
+		if len(slots) > 0 {
+			// The native subagent tool accepts a model override. Check the actual
+			// profile system prompt as well so an S step cannot be sent to a B alias.
+			profile := "forge-advisor"
+			if child {
+				profile = model
+			}
+			var messages []struct {
+				Role    string
+				Content json.RawMessage
+			}
+			var system string
+			if json.Unmarshal(payload["messages"], &messages) != nil || len(messages) == 0 || messages[0].Role != "system" || json.Unmarshal(messages[0].Content, &system) != nil || !strings.HasPrefix(system, "Forge Spirits / "+profile+"\n") {
+				deny(403)
+				return
+			}
 		}
 		// A second request is never allowed to race the initial route choice.
 		serial.Lock()
@@ -285,7 +340,11 @@ func StartRoutesWithBudgetStop(ctx context.Context, routes []Connection, limit i
 			deny(http.StatusConflict)
 			return
 		}
-		portable := first && len(routes) > 1 && statelessRequest(b)
+		current := advisor
+		if child {
+			current = slot
+		}
+		portable := !child && first && advisorCount > 1 && statelessRequest(b)
 		first = false
 		logical := rand.Text()
 		callCtx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
@@ -366,8 +425,9 @@ func StartRoutesWithBudgetStop(ctx context.Context, routes []Connection, limit i
 			}
 			res.Body.Close()
 			report(target, res.Header.Get("Retry-After"))
-			if res.StatusCode == 429 && obs.Outcome == "error" && portable && current+1 < len(routes) && budget.Load() > 0 && callCtx.Err() == nil {
+			if res.StatusCode == 429 && obs.Outcome == "error" && portable && current+1 < advisorCount && budget.Load() > 0 && callCtx.Err() == nil {
 				current++
+				advisor = current
 				continue
 			}
 			code := res.StatusCode

@@ -11,7 +11,7 @@ import {
   type Connection,
   type Format,
 } from './library'
-import { catalogStates, inferenceReasons, inferenceStates, type ModelEntry } from './matrix'
+import { tierLabel, catalogStates, inferenceReasons, inferenceStates, type ModelEntry } from './matrix'
 import { ErrorBox, Modal } from './ui'
 import type { S } from './types'
 import c from './library.module.css'
@@ -266,6 +266,8 @@ export function TestResult({ value }: { value?: S['Diagnostic'] }) {
     <div>
       <b data-color={color}>{label}</b>
       {value.http > 0 && ' · ' + value.http}
+      {value.http === 429 && <small>Ограничение запросов</small>}
+      {value.status === 'unknown' && value.latencyMs >= 17990 && <small>Истекло время ожидания</small>}
       <small>
         {when(value.observedAt)} · {value.latencyMs} мс
       </small>
@@ -415,6 +417,7 @@ function ModelRow({ item, row, disabled }: { item: Connection; row?: ModelEntry;
     <div role="listitem" className={c.columns}>
       <div>
         <ModelDetails item={item} />
+        <small>{tierLabel(item.tier)}</small>
       </div>
       <div>
         <small className={c.mobileTitle}>Контекст / выход</small>
