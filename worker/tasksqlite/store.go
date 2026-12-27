@@ -25,6 +25,7 @@ import (
 
 type Store struct {
 	db               *sql.DB
+	anchor           *sql.Conn
 	authority, owner string
 	checkQueue       func(string) error
 }
@@ -38,19 +39,33 @@ var ErrDependency = t.ErrInvalidDependency
 var ErrInvalid = t.ErrInvalidRequest
 
 func Open(path string) (*Store, error) {
-	dsn := ":memory:"
+	dsn := ""
 	if path != ":memory:" {
 		p, e := filepath.Abs(path)
 		if e != nil {
 			return nil, e
 		}
-		dsn = (&url.URL{Scheme: "file", Path: p}).String()
+		dsn = (&url.URL{Scheme: "file", Path: p}).String() + "?"
+	} else {
+		dsn = "file:tasks-" + rand.Text() + "?mode=memory&cache=shared&"
 	}
-	db, e := sql.Open("sqlite", dsn+"?_txlock=immediate&_pragma=busy_timeout(3000)")
+	db, e := sql.Open("sqlite", dsn+"_txlock=immediate&_pragma=busy_timeout(3000)")
 	if e != nil {
 		return nil, e
 	}
-	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	if path == ":memory:" {
+		// Keep the private dataset alive across connection replacement after
+		// cancellation. Only one connection is available for application queries.
+		db.SetMaxOpenConns(2)
+		s.anchor, e = db.Conn(context.Background())
+		if e != nil {
+			db.Close()
+			return nil, e
+		}
+	} else {
+		db.SetMaxOpenConns(1)
+	}
 	_, e = db.Exec(`
  CREATE TABLE IF NOT EXISTS dataset(singleton INTEGER PRIMARY KEY CHECK(singleton=1), authority TEXT NOT NULL);
  INSERT OR IGNORE INTO dataset VALUES (1,lower(hex(randomblob(16))));
@@ -73,12 +88,11 @@ func Open(path string) (*Store, error) {
  )
  BEGIN SELECT RAISE(ABORT,'task workspace requires current adapter'); END;
  `)
-	s := &Store{db: db}
 	if e == nil {
 		e = db.QueryRow("SELECT authority FROM dataset").Scan(&s.authority)
 	}
 	if e != nil {
-		db.Close()
+		s.Close()
 		return nil, e
 	}
 	return s, nil
@@ -93,7 +107,13 @@ func (s *Store) WithQueueCheck(check func(string) error) *Store {
 	return &editor
 }
 
-func (s *Store) Close() error                   { return s.db.Close() }
+func (s *Store) Close() error {
+	err := s.db.Close()
+	if s.anchor != nil {
+		_ = s.anchor.Close()
+	}
+	return err
+}
 func (s *Store) ForWorker(worker string) *Store { copy := *s; copy.owner = worker; return &copy }
 func (s *Store) AuthorityID(ctx context.Context) (string, error) {
 	return s.authority, s.db.PingContext(ctx)

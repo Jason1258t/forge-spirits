@@ -52,6 +52,7 @@ type Server struct {
 	catalog ts.Catalog
 	editor  ts.Editor
 	db      *sql.DB
+	anchor  *sql.Conn
 	// The lock serializes changes to live connections with durable state transitions.
 	mu    sync.Mutex
 	links map[string]*link
@@ -79,26 +80,41 @@ func New(cfg Config, catalog ts.Catalog, editor ts.Editor) (*Server, error) {
 		}
 		seen[e.CertificateSHA256] = true
 	}
-	db, err := sql.Open("sqlite", cfg.Database)
+	dsn := cfg.Database
+	if dsn == ":memory:" {
+		dsn = "file:backend-" + uuid.NewString() + "?mode=memory&cache=shared"
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
 	s := &Server{cfg: cfg, db: db, catalog: catalog, editor: editor, links: make(map[string]*link)}
+	if cfg.Database == ":memory:" {
+		// A cancelled request can discard the only pooled connection. Pin
+		// the demo dataset independently and keep one application connection.
+		db.SetMaxOpenConns(2)
+		s.anchor, err = db.Conn(context.Background())
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+	} else {
+		db.SetMaxOpenConns(1)
+	}
 	if cfg.AttachmentWorker != "" {
 		if _, ok := cfg.Workers[cfg.AttachmentWorker]; !ok {
-			db.Close()
+			s.closeDB()
 			return nil, errors.New("attachment worker is not enrolled")
 		}
 		s.files, err = attachments.New(db, cfg.AttachmentStores)
 		if err != nil {
-			db.Close()
+			s.closeDB()
 			return nil, err
 		}
 	}
 	s.sockets = make(map[*http.Request]context.CancelFunc)
 	if err = s.init(); err != nil {
-		db.Close()
+		s.closeDB()
 		return nil, err
 	}
 	return s, nil
@@ -150,7 +166,15 @@ func (s *Server) Close() error {
 	for _, l := range s.links {
 		l.revoke()
 	}
-	return s.db.Close()
+	return s.closeDB()
+}
+
+func (s *Server) closeDB() error {
+	err := s.db.Close()
+	if s.anchor != nil {
+		_ = s.anchor.Close()
+	}
+	return err
 }
 
 func (s *Server) ControlServer(t *tls.Config) *grpc.Server {

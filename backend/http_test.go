@@ -285,3 +285,20 @@ func TestRevokeStream(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMemoryPreservesReceiptsOnConnectionReplacement(t *testing.T) {
+	cfg := baseConfig(t)
+	cfg.Database = ":memory:"
+	tasks := demo.NewTasks()
+	s, err := New(cfg, tasks, tasks)
+	must(t, err)
+	defer s.Close()
+	key, err := s.cursor("site", "page")
+	must(t, err)
+	s.db.SetMaxIdleConns(0)
+	v, err := s.resolve("site", key)
+	must(t, err)
+	if v != "page" {
+		t.Fatal(v)
+	}
+}
