@@ -1,9 +1,9 @@
 name: Forge Spirits checks
 on:
   push:
-    branches: [release-1.0.0]
+    branches: ['release-*']
   pull_request:
-    branches: [release-1.0.0]
+    branches: [main, 'release-*']
 
 permissions:
   contents: read
