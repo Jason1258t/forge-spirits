@@ -181,12 +181,24 @@ def _inventory(root, flush, *, config):
     return evidence
 
 
-# Closed SQLite catalogs observed with v1.0.0 and the audited 1.0.1 adapters.
+# Closed SQLite catalogs observed with 1.0.0, routes, 1.0.1 and 1.1.1.
 # Only these exact before/after pairs can use the additive upgrade path.
 # Keys are (database, schema() before, schema() after). The standalone
 # Backend adds only the archive. Enrolling a Worker adds the upload ledger.
 # Values name every new table, all of which must start empty.
-UPGRADE_101 = {
+ADDITIVE_UPGRADES = {
+    # Release 1.0.1, the earlier subscription build, and a direct upgrade from 1.0.0.
+    ("profiles.db",
+     "2c2b1aac16532ca50fe10315a93da5ac49825f8a78caf0b73320826088d597c4",
+     "48222dfd6cacd2f486e251433bc8e65b9bd88e1cea54e5f29057165d7eb5d8b7"): ("fs_pool_speed",),
+    ("profiles.db",
+     "0d3601f494a7da6f5cd50198e36b037e6509d015f53313a60da8acc3d063a1cc",
+     "48222dfd6cacd2f486e251433bc8e65b9bd88e1cea54e5f29057165d7eb5d8b7"): ("fs_model_exclusions", "fs_pool_speed"),
+    ("profiles.db",
+     "515590e1b065633f93c352f4734a253ab3db556fe782e7c7e8afc1bee52e7ae8",
+     "48222dfd6cacd2f486e251433bc8e65b9bd88e1cea54e5f29057165d7eb5d8b7"): (
+        "fs_default_routes", "fs_diagnostics", "fs_gateways", "fs_model_exclusions", "fs_pool_calls",
+        "fs_pool_speed"),
     ("profiles.db",
      "515590e1b065633f93c352f4734a253ab3db556fe782e7c7e8afc1bee52e7ae8",
      "2c2b1aac16532ca50fe10315a93da5ac49825f8a78caf0b73320826088d597c4"): ("fs_default_routes", "fs_diagnostics", "fs_gateways", "fs_model_exclusions", "fs_pool_calls"),
@@ -205,8 +217,8 @@ UPGRADE_101 = {
 }
 
 
-def upgrade_101(cold, tested, name, before, after):
-    empty = UPGRADE_101.get((name, before[1], after[1]))
+def additive_upgrade(cold, tested, name, before, after):
+    empty = ADDITIVE_UPGRADES.get((name, before[1], after[1]))
     if before[0] != 0 or after[0] != 0 or empty is None:
         return False
 
@@ -245,7 +257,7 @@ def trial_compatible(cold, tested, expected, layouts):
     if not changed:
         return True
     if all(
-            upgrade_101(cold, tested, name, original[name], layouts[name]) for name in changed):
+            additive_upgrade(cold, tested, name, original[name], layouts[name]) for name in changed):
         return True
     if changed != {"profiles.db"} or layouts["profiles.db"][0] != original["profiles.db"][0]:
         return False

@@ -480,6 +480,54 @@ class TrialSchemaTests(unittest.TestCase):
         self.proof = g["inventory"](self.before)
         self.assertTrue(self.compare("profiles.db", REASON))
 
+    # Freeze the real subscription schema to catch drift in either pin.
+    def speed_transition(self, extra="", exclusions=True):
+        name = "profiles.db"
+        (self.before / name).unlink()
+        base = """CREATE TABLE fs_routes (id text primary key, revision integer not null, data blob, pins blob);
+CREATE TABLE fs_pool_calls(
+ id TEXT NOT NULL, harness TEXT NOT NULL, revision INTEGER NOT NULL,
+ call TEXT NOT NULL, observed INTEGER NOT NULL, status TEXT NOT NULL,
+ tokens INTEGER, ttft INTEGER, PRIMARY KEY(id,harness,call));
+CREATE TABLE fs_inference_reason (
+   id text not null, harness text not null, observed integer not null, reason text not null, primary key(id,harness));
+CREATE TABLE fs_inference (
+   id text not null, harness text not null, revision integer not null, target blob not null,
+   observed integer not null, status text not null, delay integer not null, primary key(id,harness));
+CREATE TABLE fs_health (id text primary key, revision integer, observed integer, result blob);
+CREATE TABLE fs_gateways (id text primary key, binding text unique not null, data blob not null);
+CREATE TABLE fs_diagnostics(id text primary key, revision integer not null,op text not null,result blob not null);
+CREATE TABLE fs_default_routes (gateway text primary key, route text unique);
+CREATE TABLE fs_connections (id text primary key, revision integer not null, data blob);
+CREATE TABLE fs_changes (actor text, key text, intent text not null,result blob not null, primary key(actor,key));
+CREATE INDEX pool_recent ON fs_pool_calls(id,harness,observed DESC);
+INSERT INTO fs_pool_calls VALUES ('model','cli',1,'saved',1,'ok',4,100);"""
+        exclusion_table = """CREATE TABLE fs_model_exclusions (gateway text not null, model text not null, primary key(gateway,model));"""
+        self.sql(self.before / name, base + (exclusion_table if exclusions else ""))
+        self.proof = g["inventory"](self.before)
+        return self.compare(name, ("" if exclusions else exclusion_table) + """CREATE TABLE IF NOT EXISTS fs_pool_speed(
+ id TEXT NOT NULL, harness TEXT NOT NULL, call TEXT NOT NULL,
+ duration INTEGER, gap INTEGER, chars REAL, rate REAL,
+ PRIMARY KEY(id,harness,call));
+ CREATE TRIGGER IF NOT EXISTS pool_speed_expire AFTER DELETE ON fs_pool_calls
+ BEGIN DELETE FROM fs_pool_speed WHERE id=OLD.id AND harness=OLD.harness AND call=OLD.call; END;""" + extra)
+
+    def test_speed_upgrade_keeps_observations(self):
+        self.assertTrue(self.speed_transition())
+
+    def test_speed_upgrade_from_subscription_build(self):
+        self.assertTrue(self.speed_transition(exclusions=False))
+
+    def test_speed_upgrade_rejects_lost_observations(self):
+        self.assertFalse(self.speed_transition("DELETE FROM fs_pool_calls;"))
+
+    def test_speed_upgrade_rejects_backfilled_speed(self):
+        self.assertFalse(self.speed_transition(
+            "INSERT INTO fs_pool_speed VALUES ('model','cli','saved',1,2,3,4);"))
+
+    def test_speed_upgrade_requires_expiry(self):
+        self.assertFalse(self.speed_transition("DROP TRIGGER pool_speed_expire;"))
+
     # Frozen DDL from the two TaskService adapters. Compare real SQLite
     # layouts, including the trigger text and the automatic indexes.
     def transition(self, change=""):
