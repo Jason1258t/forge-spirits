@@ -200,6 +200,7 @@ func run() error {
 	var calls int64
 	var answered bool
 	observe := func(o gateway.Observation) {
+		o.Origin = *origin
 		calls++
 		if o.Outcome == "success" {
 			answered = true

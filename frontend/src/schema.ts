@@ -641,6 +641,26 @@ export interface components {
             unknown: number;
             outputTokens: number | null;
             ttftP95Ms: number | null;
+            speed?: components["schemas"]["SpeedStats"];
+        };
+        /** @description Live calls in this connection revision and CLI window. Only successful calls contribute measurements. Missing metrics are unknown. */
+        SpeedStats: {
+            calls: number;
+            successes: number;
+            ttftMs?: components["schemas"]["SpeedDistribution"];
+            durationMs?: components["schemas"]["SpeedDistribution"];
+            maxGapMs?: components["schemas"]["SpeedDistribution"];
+            charsPerSecond?: components["schemas"]["SpeedDistribution"];
+            /** @description Estimated from provider output tokens and the first-to-last text interval. */
+            tokensPerSecond?: components["schemas"]["SpeedDistribution"];
+        };
+        SpeedDistribution: {
+            samples: number;
+            median: number;
+            /** @description Nearest rank with at least 20 known values. */
+            p95: number | null;
+            /** Format: date-time */
+            lastAt: string;
         };
         InferenceObservation: {
             stats?: components["schemas"]["PoolStats"];

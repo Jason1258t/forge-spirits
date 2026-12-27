@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"forge.local/analytics/stream"
 )
 
 type Probe struct {
@@ -153,10 +155,14 @@ func (c Connection) catalogPage(ctx context.Context, key string, cl *http.Client
 
 // Observation intentionally contains no prompts, output, headers or URLs.
 type Observation struct {
+	Origin                                          string // Set by the harness. Only explicit live observations enter speed statistics.
 	RequestModel                                    string // Logical model, including the selected step before advisor failover.
 	HTTPStatus                                      int    // Zero when no upstream response was observed.
 	RequestID, CallID, Outcome, Model, ConnectionID string
 	TTFTMs, OutputTokens                            *int64
+	durationMs                                      *int64
+	timing                                          stream.Timing
+	mixed                                           bool
 	revision                                        int64
 	target                                          [32]byte
 	observed                                        time.Time

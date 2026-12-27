@@ -3,6 +3,8 @@ package analytics
 import (
 	"context"
 	"regexp"
+
+	"forge.local/analytics/stream"
 )
 
 // Trace is an offline recording without prompts, responses or command output.
@@ -56,7 +58,7 @@ func (s *Store) Replay(ctx context.Context, t Trace) (Result, error) {
 		return Result{}, ErrInvalid
 	}
 	var prev int64
-	var visible *int64
+	var timing stream.Timing
 	for _, d := range t.Deltas {
 		if d.AtMs < prev || d.AtMs > t.DurationMs {
 			return Result{}, ErrInvalid
@@ -66,19 +68,12 @@ func (s *Store) Replay(ctx context.Context, t Trace) (Result, error) {
 		case "control", "tool":
 			continue
 		case "content":
-			if visible == nil {
-				r.TTFTMs = &d.AtMs
-			} else {
-				gap := d.AtMs - *visible
-				if r.MaxGapMs == nil || *r.MaxGapMs < gap {
-					r.MaxGapMs = &gap
-				}
-			}
-			visible = &d.AtMs
+			timing.Content(d.AtMs, 0)
 		default:
 			return Result{}, ErrInvalid
 		}
 	}
+	r.TTFTMs, r.MaxGapMs = timing.FirstMs, timing.MaxGapMs
 	key := "bench-" + t.ID
 	request := Event{ID: key + "-request", RequestID: key, Model: t.Model, Harness: t.Harness, Origin: "benchmark", Kind: "request"}
 	call := request

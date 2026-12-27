@@ -200,6 +200,9 @@ func checkFallbackTermination(t *testing.T, reason string) {
 			<-r.Context().Done()
 			return
 		}
+		w.(http.Flusher).Flush()
+		time.Sleep(15 * time.Millisecond)
+		io.WriteString(w, `data: {"choices":[{"delta":{"content":"more"}}],"usage":{"completion_tokens":12}}`+"\n\n")
 		io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer upstream.Close()
@@ -218,6 +221,7 @@ func checkFallbackTermination(t *testing.T, reason string) {
 	}
 	var outcomes []string
 	relay, err := gateway.StartRoutes(ctx, plan, 5, func(o gateway.Observation) {
+		o.Origin = "live"
 		outcomes = append(outcomes, o.Outcome)
 		if err := lib.RecordInference(t.Context(), "opencode", o); err != nil {
 			t.Error(err)
@@ -251,6 +255,14 @@ func checkFallbackTermination(t *testing.T, reason string) {
 		items := rows[i].(object)["inference"].([]any)
 		if len(items) != 1 || items[0].(object)["reason"] != want {
 			t.Fatal("missing or stale reason", items)
+		}
+		speed := items[0].(object)["stats"].(object)["speed"].(object)
+		if i == 0 {
+			if string(encode(speed["calls"])) != "3" || string(encode(speed["successes"])) != "2" || string(encode(speed["durationMs"].(object)["samples"])) != "2" || speed["ttftMs"] == nil {
+				t.Fatal(speed)
+			}
+		} else if len(speed) != 2 || string(encode(speed["successes"])) != "0" {
+			t.Fatal("429 affected speed", speed)
 		}
 	}
 }

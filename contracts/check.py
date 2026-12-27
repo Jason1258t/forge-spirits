@@ -169,6 +169,12 @@ item = example["ModelMatrix"]["items"][0].copy()
 observations = item.pop("inference")
 check(model("ModelMatrixItem"), item)
 observation = observations[0]
+distribution = {"samples": 1, "median": 8.5, "p95": None, "lastAt": observation["observedAt"]}
+speed = {"calls": 2, "successes": 1, "tokensPerSecond": distribution}
+wire = {"calls": 3, "errors": 1, "unknown": 0, "outputTokens": None, "ttftP95Ms": None, "speed": speed}
+check(model("ModelMatrixItem"), {**item, "inference": [{**observation, "stats": wire}]})
+for bad in [{"median": -1}, {"samples": 0}, {"p95": -1}, {"lastAt": None}, {"prompt": "private"}]:
+    check(model("SpeedStats"), {**speed, "tokensPerSecond": {**distribution, **bad}}, False)
 check(model("InferenceObservation"), observation)
 check(model("InferenceObservation"), {**observation, "reason": "http_429", "status": "error"})
 check(model("InferenceObservation"), {**observation, "reason": "deadline_exceeded", "status": "unknown"})

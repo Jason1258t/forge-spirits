@@ -41,6 +41,11 @@ func TestDelegation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, project := t.TempDir(), t.TempDir()
+			// Exercise the live ingestion path only in disposable fixture databases.
+			origin := "demo"
+			if tc.name == "complete" {
+				origin = "live"
+			}
 			file := filepath.Join(project, "answer.txt")
 			var calls atomic.Int32
 			const key = "fixture-delegation"
@@ -180,6 +185,13 @@ func TestDelegation(t *testing.T) {
 				case n == 3 && tc.name == "lost":
 					tool("another", "write", `{"path":"answer.txt","content":"TWICE\n"}`)
 					return // an actionable tool delta but no terminal marker
+				case n == 3 && origin == "live":
+					send(`{"role":"assistant","content":"CHILD_"}`, "null")
+					w.(http.Flusher).Flush()
+					time.Sleep(60 * time.Millisecond)
+					send(`{"content":"OK"}`, "null")
+					send("{}", `"stop"`)
+					fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3,"total_tokens":13}}`+"\n\n")
 				case n == 3:
 					send(`{"role":"assistant","content":"CHILD_OK"}`, "null")
 					send("{}", `"stop"`)
@@ -251,7 +263,7 @@ func TestDelegation(t *testing.T) {
 			lib.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, bin, "-isolate", "-binary", cli, "-db", db, "-route", "steps", "-require-catalog", "-dir", project, "-origin", "demo", "-analytics", filepath.Join(root, "stats.db"), "-summary", summary)
+			cmd := exec.CommandContext(ctx, bin, "-isolate", "-binary", cli, "-db", db, "-route", "steps", "-require-catalog", "-dir", project, "-origin", origin, "-analytics", filepath.Join(root, "stats.db"), "-summary", summary)
 			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + root, "DEMO=" + key, "DEMO_BASE_URL=" + url, "SECOND=" + secondKey, "SECOND_BASE_URL=" + secondURL}
 			if useSkill {
 				path := filepath.Join(root, "SKILL.md")
@@ -297,6 +309,16 @@ func TestDelegation(t *testing.T) {
 				}
 				if len(row.Inference) != 1 || row.Inference[0].Status != want {
 					t.Fatalf("wrong persisted outcome %s: %+v", row.Model, row.Inference)
+				}
+				speed := row.Inference[0].Stats.Speed
+				if origin == "demo" {
+					if speed != nil {
+						t.Fatal("demo entered live distribution")
+					}
+				} else if speed == nil || speed.Calls != 2 || speed.Duration.Samples != 2 || speed.TTFT.Samples != 1 {
+					t.Fatal("lost tool or text timing", row.Model, speed)
+				} else if row.Model == "child" && (speed.Chars == nil || speed.Tokens == nil || speed.Tokens.Median != speed.Chars.Median || speed.Tokens.Samples != 1) {
+					t.Fatal("buffered step lost provider speed", speed)
 				}
 			}
 			var report analytics.Summary
