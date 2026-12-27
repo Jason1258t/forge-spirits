@@ -2,11 +2,13 @@
 
 Локальная среда разработки с очередью задач, изолированными исполнителями и отдельной приёмкой результатов. Worker можно запускать без сайта. Панель получает карточки через TaskService, управление через Backend и сводные данные подключённых модулей.
 
-**[Forge Spirits 1.0.0](https://github.com/Jason1258t/forge-spirits/releases/tag/v1.0.0)** · Linux amd64 и macOS arm64 · [Быстрый старт](https://forge-spirits.talentedhost65.chatgpt.site/get-started/) · [Лендинг](https://forge-spirits.talentedhost65.chatgpt.site/)
+**[Forge Spirits 1.0.1](https://github.com/Jason1258t/forge-spirits/releases/tag/v1.0.1)** · Linux amd64 и macOS arm64 · [Быстрый старт](https://forge-spirits.talentedhost65.chatgpt.site/get-started/) · [Лендинг](https://forge-spirits.talentedhost65.chatgpt.site/)
 
-Скачайте архив своей платформы, [список сумм](https://github.com/Jason1258t/forge-spirits/releases/download/v1.0.0/SHA256SUMS) и [подпись](https://github.com/Jason1258t/forge-spirits/releases/download/v1.0.0/SHA256SUMS.sig). Перед запуском [проверьте комплект](docs/release/VERIFY-1.0.0.md). Имя архива содержит слово preview для совместимости с форматом упаковки. Для версии 1.0.0 проверяйте подпись с назначением `release`. При переходе с [OCW](docs/ocw-transition.md) создайте отдельный профиль. [Что изменилось и как обновиться](docs/release/1.0.0.md).
+Скачайте архив своей платформы, [список сумм](https://github.com/Jason1258t/forge-spirits/releases/download/v1.0.1/SHA256SUMS) и [подпись](https://github.com/Jason1258t/forge-spirits/releases/download/v1.0.1/SHA256SUMS.sig). Перед запуском [проверьте комплект](https://github.com/Jason1258t/forge-spirits/releases/download/v1.0.1/VERIFY.md). Имя архива содержит слово preview для совместимости с форматом упаковки. Для версии 1.0.1 проверяйте подпись с назначением `release`. При переходе с [OCW](docs/ocw-transition.md) создайте отдельный профиль. [Что изменилось и как обновиться](docs/release/1.0.1.md).
 
-[Карта архитектуры](docs/architecture-audit-1.0.md) · [История подготовки выпуска](docs/release-readiness.md) · [Новый профиль Linux](deploy/linux/bootstrap.md) · [Испытания двух проектов](docs/iteration-14.md) · [Процедура выпуска](docs/release-1.0.0.md)
+[Карта архитектуры](docs/architecture-audit-1.0.md) · [История подготовки выпуска](docs/release-readiness.md) · [Новый профиль Linux](deploy/linux/bootstrap.md) · [Испытания двух проектов](docs/iteration-14.md) · [Процедура выпуска](docs/release/README.md)
+
+В [полном редакторе](frontend/README.md#полный-редактор-задачи) можно вести план и журнал, собирать задачи в [фичи с общей веткой](docs/iteration-21.md). Для файлов откройте **Исполнители → нужный Worker → Модули Worker → Вложения**. [Модуль](attachments/README.md) включается отдельно. [Аудит 1.0.1](docs/architecture-audit-1.0.1.md) описывает границы хранения, права и восстановление.
 
 ## Собрать и запустить
 
@@ -27,7 +29,7 @@ forge-spirits config doctor
 
 Для домашнего Linux-сервера есть [профиль systemd и Xray](deploy/linux/README.md). [Шлюз](gateway/EGRESS.md) выбирает выход по адресу конкретного подключения. В разделе «Подключения» [матрица](gateway/MATRIX.md) показывает совместимость, свежесть каталога и результаты вызовов по CLI. [Отдел исследований](research/README.md) подбирает источники через [общий модуль поиска](search/README.md).
 
-[Подключение репозитория из кабинета](deploy/linux/README.md#репозитории-из-кабинета) позволяет выбрать ветку, среду OpenCode, маршрут модели и правила приёмки. Настройки среды можно менять, пока проект свободен. По умолчанию результат поступает в локальную ветку work. Для приватного репозитория и доставки нескольких задач в один PR настройте [доступ GitHub](deploy/linux/README.md#github-и-удалённая-доставка). См. [проверки девятой итерации](docs/iteration-9.md) и [процедуру выпуска 1.0.0](docs/release-1.0.0.md).
+[Подключение репозитория из кабинета](deploy/linux/README.md#репозитории-из-кабинета) позволяет выбрать ветку, среду OpenCode, маршрут модели и правила приёмки. Настройки среды можно менять, пока проект свободен. По умолчанию результат поступает в локальную ветку work. Для приватного репозитория и доставки нескольких задач в один PR настройте [доступ GitHub](deploy/linux/README.md#github-и-удалённая-доставка). См. [проверки девятой итерации](docs/iteration-9.md) и [процедуру выпуска 1.0.1](docs/release/README.md).
 
 ### Проверить библиотеку в браузере
 
