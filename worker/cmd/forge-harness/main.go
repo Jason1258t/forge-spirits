@@ -60,7 +60,7 @@ func run() error {
 	}
 	defer lib.Close()
 	var plan []gateway.Connection
-	var steps gateway.StepPlan
+	var saved gateway.Route
 	if *profile != "" {
 		route, selected, e := lib.ResolveRoute(ctx, *profile)
 		if e != nil {
@@ -86,10 +86,7 @@ func run() error {
 				return e
 			}
 		}
-		steps, e = lib.Steps(ctx, route, plan[0])
-		if e != nil {
-			return e
-		}
+		saved = route
 	} else {
 		c, err := lib.Select(ctx, *id, strings.Split(*routes, ","))
 		if err != nil {
@@ -168,6 +165,11 @@ func run() error {
 		}
 		prompt = instructions + "\n\n--- TASK ---\n" + prompt
 	}
+	// Input can block. Freeze the step profiles only after reading it.
+	steps, err := lib.LaunchSteps(ctx, saved, plan, *catalog)
+	if err != nil {
+		return err
+	}
 	stats := startAnalytics(*analyticsPath, *summary, *origin, *id, c.Model)
 	defer stats.finish()
 	// The relay serializes observations across all routes, including failover.
@@ -181,7 +183,7 @@ func run() error {
 			// Only a complete initial 429 can still have an approved fallback.
 			// Stop the CLI before a slow observation write allows it to carry on
 			// after a truncated response or a provider error inside HTTP 200.
-			terminal := answered || o.Outcome == "unknown" || o.HTTPStatus != 429
+			terminal := answered || o.Outcome == "unknown" || o.HTTPStatus != 429 || len(steps) > 0 && (calls >= *budget || calls >= int64(len(plan)))
 			if terminal {
 				cancel()
 			}
@@ -227,6 +229,9 @@ func run() error {
 	relay.Close()
 	if context.Cause(session) == budgetErr {
 		return errors.Join(budgetErr, err)
+	}
+	if len(steps) > 0 && !relay.StepsComplete() {
+		return errors.Join(errors.New("delegation incomplete. Please verify tool effects before retrying."), err, ctx.Err())
 	}
 	if err == nil {
 		err = ctx.Err()
