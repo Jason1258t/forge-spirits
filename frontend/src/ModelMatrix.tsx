@@ -117,9 +117,15 @@ export function ModelMatrix() {
   const [collapsed, collapse] = useState<string[]>([])
   const pools = providerNames([...byId.values()])
   const [gateway, selectGateway] = useState('')
-  const visible = rows
+  const [routeId, selectRoute] = useState('')
+  const routes = useQuery({ queryKey: ['routes'], queryFn: api.routes, enabled: pools.size > 0 })
+  const scope = routes.data?.find((r) => r.id === routeId)
+  const matched = rows
     .filter(
       (row) =>
+        (!routeId ||
+          (scope?.gateways?.includes(byId.get(row.connectionId)?.gatewayId ?? '') ??
+            scope?.connections.includes(row.connectionId))) &&
         (!tier || (row.tier ?? 'none') === tier) &&
         (!gateway || byId.get(row.connectionId)?.gatewayId === gateway) &&
         (!cli || row.harnesses.includes(cli)) &&
@@ -133,7 +139,12 @@ export function ModelMatrix() {
     )
     .map((row) => routeView(row, cli, now))
     .filter((view) => !outcome || (outcome === 'success' ? view.successful : view.excluded))
-    .filter((view) => !onlyReady || availability(view) === 0)
+  const counts = new Map<string, number>()
+  for (const view of matched) {
+    const id = byId.get(view.row.connectionId)?.gatewayId
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  const visible = matched.filter((view) => !onlyReady || availability(view) === 0)
   const groups = new Map<string, typeof visible>()
   for (const view of visible) {
     const key = byId.get(view.row.connectionId)?.gatewayId ?? ''
@@ -144,6 +155,7 @@ export function ModelMatrix() {
   function refresh() {
     void matrix.refetch()
     void library.refetch()
+    if (pools.size) void routes.refetch()
   }
   return (
     <>
@@ -197,6 +209,25 @@ export function ModelMatrix() {
               </option>
             ))}
             <option value="none">Без тира</option>
+          </Select>
+        )}
+        {!!routes.data?.length && (
+          <Select
+            label="Маршрут матрицы"
+            value={routeId}
+            onChange={(id) => {
+              selectRoute(id)
+              selectGateway('')
+              collapse([])
+            }}
+            content={scope?.id ?? 'Все маршруты'}
+          >
+            <option value="">Все маршруты</option>
+            {routes.data.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.id}
+              </option>
+            ))}
           </Select>
         )}
         <HarnessSelect value={cli} change={choose} options={harnesses} />
@@ -272,6 +303,7 @@ export function ModelMatrix() {
                 search('')
                 choose('')
                 selectGateway('')
+                selectRoute('')
                 filter('')
                 setOutcome('')
                 selectTier('')
@@ -323,8 +355,8 @@ export function ModelMatrix() {
                             }}
                           >
                             {hidden ? '▸' : '▾'} {first?.name} · с ответом{' '}
-                            {entries.filter((x) => availability(x) === 0).length} из {entries.length} ·{' '}
-                            {first?.baseUrl}
+                            {entries.filter((x) => availability(x) === 0).length} из {counts.get(group)}{' '}
+                            · {first?.baseUrl}
                           </button>
                         </th>
                       </tr>

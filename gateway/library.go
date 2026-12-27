@@ -148,6 +148,7 @@ func Open(path string) (*Library, error) {
 	_, e = db.Exec(poolStatsSchema + `create table if not exists fs_connections (id text primary key, revision integer not null, data blob);
  create table if not exists fs_diagnostics(id text primary key, revision integer not null,op text not null,result blob not null);
  create table if not exists fs_gateways (id text primary key, binding text unique not null, data blob not null);
+ create table if not exists fs_default_routes (gateway text primary key, route text unique);
  create table if not exists fs_routes (id text primary key, revision integer not null, data blob, pins blob);
  create table if not exists fs_changes (actor text, key text, intent text not null,result blob not null, primary key(actor,key));
  create table if not exists fs_inference (

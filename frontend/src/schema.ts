@@ -740,6 +740,10 @@ export interface components {
             items: components["schemas"]["Connection"][];
         };
         RouteFields: {
+            /** @description Ordered subscriptions for pre-launch selection only. */
+            gateways?: string[];
+            /** @enum {string} */
+            minTier?: "S" | "A" | "B" | "C";
             /** @description Allow OpenCode step profiles from the same gateway and the requested tier or higher. */
             delegate?: boolean;
             harness: string;
@@ -751,6 +755,10 @@ export interface components {
             timeoutSeconds: number;
         };
         Route: {
+            /** @description Ordered subscriptions for pre-launch selection only. */
+            gateways?: string[];
+            /** @enum {string} */
+            minTier?: "S" | "A" | "B" | "C";
             /** @description Allow OpenCode step profiles from the same gateway and the requested tier or higher. */
             delegate?: boolean;
             id: string;
@@ -808,6 +816,9 @@ export interface components {
                 id: components["schemas"]["OperationIdentifier"];
                 harness: components["schemas"]["OperationIdentifier"];
                 fallbackOnLimit: boolean;
+                /** @enum {string} */
+                minTier?: "S" | "A" | "B" | "C";
+                gateways?: components["schemas"]["OperationIdentifier"][];
                 connections: components["schemas"]["OperationIdentifier"][];
             }[];
             policies: {

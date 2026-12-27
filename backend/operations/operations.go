@@ -152,7 +152,14 @@ func (s *Source) Snapshot(ctx context.Context) (any, error) {
 			return nil, err
 		}
 		for _, r := range list {
-			routes = append(routes, item{"id": r.ID, "harness": r.Harness, "connections": r.Connections, "fallbackOnLimit": r.FallbackOnLimit})
+			row := item{"id": r.ID, "harness": r.Harness, "connections": r.Connections, "fallbackOnLimit": r.FallbackOnLimit}
+			if len(r.Gateways) > 0 {
+				row["gateways"] = r.Gateways
+			}
+			if r.MinTier != "" {
+				row["minTier"] = r.MinTier
+			}
+			routes = append(routes, row)
 		}
 	}
 	policy := func(k string, targets []string) item {

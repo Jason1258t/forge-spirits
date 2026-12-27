@@ -140,6 +140,16 @@ async function run() {
     await page.getByRole('searchbox').fill('')
     await button('Маршруты').click()
     await button('Добавить маршрут').click()
+    await page.getByLabel('ID маршрута').fill('cloud')
+    const addGateway = page.getByLabel('Добавить шлюз')
+    await addGateway.selectOption({ label: 'NVIDIA' })
+    await addGateway.selectOption({ label: 'Sybil' })
+    await page.getByLabel('Минимальный тир ведущего').selectOption('S')
+    await button('Сохранить маршрут').click()
+    for (const id of ['cloud', 'nvidia', 'sybil'])
+      await expect(page.getByRole('article', { name: 'Маршрут ' + id, exact: true })).toBeVisible()
+    await button('Добавить маршрут').click()
+    await page.getByLabel('Выбор моделей').selectOption('fixed')
     await page.getByLabel('ID маршрута').fill('provider-route')
     const scope = page.getByLabel('Шлюз исполнителя')
     await scope.selectOption({ label: 'NVIDIA' })
@@ -156,9 +166,27 @@ async function run() {
     await button('Матрица моделей').click()
     await expect(page.getByRole('table').getByText(/^vendor\/model-/)).toHaveCount(60)
     await expect(page.getByRole('table')).toContainText('429')
+    const matrixRoute = page.getByLabel('Маршрут матрицы')
+    await matrixRoute.selectOption('sybil')
+    await expect(page.getByRole('table').getByText(/^vendor\/model-/)).toHaveCount(30)
+    await expect(page.getByRole('table')).not.toContainText('NVIDIA')
+    await matrixRoute.selectOption('cloud')
+    await expect(page.getByRole('table').getByText(/^vendor\/model-/)).toHaveCount(60)
     await scope.selectOption({ label: 'NVIDIA' })
     await expect(page.getByRole('table').getByText(/^vendor\/model-/)).toHaveCount(30)
     await expect(page.getByRole('table')).not.toContainText('Sybil')
+    for (const width of [320, 375, 720]) {
+      await page.setViewportSize({ width, height: 812 })
+      for (const field of [
+        'Шлюз исполнителя',
+        'Фильтр по тиру',
+        'Сортировка моделей',
+        'Состояние каталога',
+      ]) {
+        const box = await page.getByLabel(field).boundingBox()
+        assert.ok(box.width >= 135 && box.height < 72)
+      }
+    }
     const picker = page.getByLabel('Тир · vendor/model-00', { exact: true })
     await picker.selectOption('S')
     await expect(picker).toHaveValue('S')
@@ -172,6 +200,7 @@ async function run() {
     await expect(page.getByRole('table')).toContainText('vendor/model-00')
     await button('Маршруты').click()
     await button('Добавить маршрут').click()
+    await page.getByLabel('Выбор моделей').selectOption('fixed')
     await page.getByLabel('ID маршрута').fill('advisor')
     await scope.selectOption({ label: 'NVIDIA' })
     await page.getByLabel('Делегировать шаги по тирам').check()

@@ -190,6 +190,10 @@ check(model("TierChange"), {"tier":"S", "tierRevision":-1}, False)
 check(model("ModelMatrixItem"), {**item,"tier":"S","tierRevision":1})
 check(model("ModelMatrixItem"), {**item,"tier":"D"}, False)
 route_fields = example["RouteFields"]
+pool = {**route_fields,"connections":[],"gateways":["first","second"],"fallbackOnLimit":False,"minTier":"A"}
+check(model("RouteFields"),pool)
+for extra in ({"gateways":[]},{"gateways":["first","first"]},{"minTier":"D"},{"connections":["x"]},{"fallbackOnLimit":True},{"delegate":True}):
+    check(model("RouteFields"),{**pool,**extra},False)
 route = {**route_fields, "id": "writer", "revision": 1}
 check(model("RoutePage"), {"items": [route]})
 check(model("Route"), route_fields, False)
