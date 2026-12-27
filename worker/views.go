@@ -20,6 +20,7 @@ type Request struct {
 	Stopped, EffectsChecked bool
 	Revision                uint64
 	Fields                  t.Fields
+	Edit                    *t.Edit `json:",omitempty"`
 }
 type Object = map[string]any
 type File struct {
@@ -32,7 +33,11 @@ type Frame struct {
 }
 
 func taskView(v t.Task) Object {
-	return Object{"taskId": v.TaskID, "projectId": v.ProjectID, "revision": fmt.Sprint(v.Revision), "generation": v.Generation, "status": v.Status, "fields": Object{"title": v.Fields.Title, "description": v.Fields.Description, "criteria": append([]string{}, v.Fields.Criteria...), "dependsOn": append([]string{}, v.Fields.DependsOn...)}}
+	out := Object{"taskId": v.TaskID, "projectId": v.ProjectID, "revision": fmt.Sprint(v.Revision), "generation": v.Generation, "status": v.Status, "fields": Object{"title": v.Fields.Title, "description": v.Fields.Description, "criteria": append([]string{}, v.Fields.Criteria...), "dependsOn": append([]string{}, v.Fields.DependsOn...)}}
+	if v.Workspace != nil {
+		out["workspace"] = v.Workspace
+	}
+	return out
 }
 
 // Keep only value fields. A shallow copy of an attempt still aliases live Git
@@ -373,7 +378,16 @@ func (w *Worker) Local(ctx context.Context, q Request) (any, error) {
 	case "task show":
 		v, e = svc.Get(ctx, k)
 	case "task create":
-		v, e = svc.Create(ctx, intent, first, q.Fields)
+		if creator, ok := svc.(t.WorkspaceCreator); ok {
+			v, e = creator.CreateWithWorkspace(ctx, intent, first, q.Fields)
+		} else {
+			v, e = svc.Create(ctx, intent, first, q.Fields)
+		}
+	case "task amend":
+		if w.editor == nil || q.Edit == nil || q.Edit.Attachment != nil || len(q.Edit.Attachments) != 0 {
+			return nil, ErrForbidden
+		}
+		v, e = w.editor.Amend(ctx, intent, k, q.Revision, *q.Edit)
 	case "task edit":
 		v, e = svc.Replace(ctx, intent, k, q.Revision, q.Fields)
 	case "task delete":

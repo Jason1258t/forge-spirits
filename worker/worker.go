@@ -34,6 +34,7 @@ type Ports struct {
 	Delivery DeliveryGate
 }
 type Worker struct {
+	editor          t.WorkspaceEditor
 	mu              sync.Mutex
 	cfg             config.Config
 	tls             *tls.Config
@@ -140,6 +141,7 @@ func Open(ctx context.Context, c config.Config, ports Ports) (*Worker, error) {
 	}
 	// Bind a shared SQLite instance without taking ownership of it.
 	if store, ok := ports.Tasks.(*tasksqlite.Store); ok {
+		w.editor = store
 		ports.Tasks = store.ForWorker(c.Worker.ID)
 	}
 	authority, e := ports.Tasks.AuthorityID(ctx)

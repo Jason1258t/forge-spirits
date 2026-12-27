@@ -43,10 +43,17 @@ func (s *Supervisor) launch(ctx context.Context, w *Worker, a *attempt, grant t.
 	if e != nil || card.Key != a.Claim.Key || card.Status != "running" || card.Revision != a.Claim.ExpectedRevision+1 || card.Generation != a.Claim.Generation {
 		return a.hold(w)
 	}
+	if card.NeedsVerification() {
+		base, ok := w.featureInput(ctx, card, binding)
+		if !ok || base != p.Commit || base != a.FeatureBase {
+			return a.interrupt(w)
+		}
+	}
 	prompt := card.Fields.Title + "\n" + card.Fields.Description + "\n"
 	for _, criterion := range card.Fields.Criteria {
 		prompt += "- " + criterion + "\n"
 	}
+	prompt += executionBrief(card)
 	// Persist the launch boundary first. Losing the process handle after this
 	// point is never permission to start the same harness a second time.
 	if grant.Fence == "" || time.Until(grant.ValidUntil) <= 5*time.Second || !time.Now().Before(a.Due) {
@@ -189,7 +196,7 @@ func (a *attempt) gitReport() st.Report {
 		report.Artifacts = append(report.Artifacts, o)
 		report.Receipts = append(report.Receipts, st.Receipt{OperationID: "store-" + c.AttemptID, Kind: "other", Status: "confirmed", Evidence: "patch SHA-256 " + r.SHA256})
 		verdict := "failed"
-		if a.Outcome.Status == "done" {
+		if a.Outcome.Status == "done" || a.Outcome.Status == "verified" {
 			report.Verification = "passed"
 			verdict = "confirmed"
 		}

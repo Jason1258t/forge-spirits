@@ -159,10 +159,16 @@ func (w *Worker) tick(ctx context.Context) error {
 				break
 			}
 		}
+		base, ok := w.featureInput(ctx, current, binding)
+		if !ok {
+			p.resourceReason = "waiting for verified feature base"
+			continue
+		}
 		a := w.supervisor.reserve(w, current, binding)
 		if a == nil {
 			continue
 		}
+		a.FeatureBase = base
 		w.durable.Attempts = append(w.durable.Attempts, a)
 		if e = w.save(); e != nil {
 			return e

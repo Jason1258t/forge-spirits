@@ -39,6 +39,10 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	plan := flags.String("dispatch", "", "trusted JSON dispatcher plan")
 	interval := flags.Duration("interval", 0, "poll interval, zero for one pass")
 	cache := flags.String("cache-put", "", "store disposable stdin bytes in this named office cache")
+	access := flags.String("task-access", "", "Operator journal scope JSON file")
+	tasks := flags.String("task-journal", "", "Existing SQLite task file for order-scoped journal operations")
+	blobs := flags.String("task-blobs", "", "Local task attachment directory")
+	worker := flags.String("task-worker", "", "Bound worker for confirming an approved check")
 	actor := flags.String("actor", "", "operator-selected agent ID")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -48,6 +52,9 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	}
 	if err := db.validate(); err != nil {
 		return err
+	}
+	if *tasks != "" && (*plan != "" || *prompt) {
+		return office.ErrInvalid
 	}
 	if *plan != "" {
 		if *prompt || (*interval != 0 && *interval < time.Second) || (*cache != "" && *interval != 0) {
@@ -68,7 +75,21 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	var req office.Request
-	if *prompt {
+	var jr journalRequest
+	var scope office.JournalAccess
+	if *tasks != "" {
+		auth, e := os.Open(*access)
+		if e != nil {
+			return office.ErrDenied
+		}
+		defer auth.Close()
+		if decode(auth, &scope, 64<<10) != nil {
+			return office.ErrDenied
+		}
+		if err = decode(in, &jr, 64<<10); err != nil {
+			return err
+		}
+	} else if *prompt {
 		var selector struct{ Action, Project, ID string }
 		if err = decode(in, &selector, 2048); err != nil || selector.Action != "assignment" {
 			return office.ErrInvalid
@@ -84,6 +105,9 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	defer store.Close()
+	if *tasks != "" {
+		return taskJournal(ctx, store, *actor, *tasks, *blobs, *worker, scope, jr, out)
+	}
 	result, err := store.Do(ctx, *actor, req)
 	if err != nil {
 		return db.safe(err)

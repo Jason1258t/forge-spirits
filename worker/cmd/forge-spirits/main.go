@@ -15,16 +15,18 @@ import (
 	"syscall"
 	"time"
 
+	t "forge.local/contracts/taskservice/v1"
 	fs "forge.local/worker"
 	"forge.local/worker/config"
+	"forge.local/worker/strictjson"
 	"github.com/spf13/cobra"
 )
 
 type options struct {
-	file, output, attempt string
-	machine, follow       bool
-	request               fs.Request
-	exit                  int
+	file, output, attempt, editFile string
+	machine, follow                 bool
+	request                         fs.Request
+	exit                            int
 }
 
 func (o *options) print(r reply) {
@@ -66,6 +68,13 @@ func (o *options) run(cmd *cobra.Command, args []string) {
 	if e != nil {
 		fail(e)
 		return
+	}
+	if q.Op == "task amend" {
+		q.Edit = &t.Edit{}
+		if e = strictjson.Read(o.editFile, q.Edit); e != nil {
+			fail(e)
+			return
+		}
 	}
 	if q.Op == "init" {
 		if e = config.Init(path); e != nil {
@@ -165,7 +174,7 @@ func (o *options) root() *cobra.Command {
 		{"serve", "Run in foreground", false}, {"status", "Show epoch, pause, channels and capacity", false}, {"module list", "Show module registry", false},
 		{"pause", "Stop new assignments", true}, {"resume", "Allow new assignments", true}, {"command show ID", "Read command outcome", false},
 		{"project init ID", "Register an existing directory", true}, {"project list", "List projects", false},
-		{"task create PROJECT", "Create a pending task", true}, {"task edit PROJECT TASK", "Replace all task fields", true}, {"task list PROJECT", "List cards", false}, {"task show PROJECT TASK", "Show one card", false}, {"task delete PROJECT TASK", "Delete an unreferenced task", true}, {"task queue PROJECT TASK", "Enqueue a revision", true},
+		{"task create PROJECT", "Create a pending task", true}, {"task amend PROJECT TASK", "Apply workspace edit JSON to a local card", true}, {"task edit PROJECT TASK", "Replace all task fields", true}, {"task list PROJECT", "List cards", false}, {"task show PROJECT TASK", "Show one card", false}, {"task delete PROJECT TASK", "Delete an unreferenced task", true}, {"task queue PROJECT TASK", "Enqueue a revision", true},
 		{"attempt list PROJECT TASK", "Show recorded attempts", false}, {"attempt cancel ID", "Request cancellation of this attempt", true},
 		{"attempt inspect ID", "Inspect a stopped Git attempt on a paused worker after lease expiry", false},
 		{"attempt resolve ID PROOF", "Fail an inspected attempt and retain its workspace", false},
@@ -198,7 +207,11 @@ func (o *options) root() *cobra.Command {
 				f.StringArrayVar(&o.request.Fields.Criteria, "criterion", nil, "Acceptance criterion (repeatable)")
 				f.StringArrayVar(&o.request.Fields.DependsOn, "depends-on", nil, "Prerequisite task ID (repeatable)")
 			}
-			if words[0] == "edit" || words[0] == "delete" || words[0] == "queue" {
+			if words[0] == "amend" {
+				f.StringVar(&o.editFile, "file", "", "Workspace edit JSON")
+				cmd.MarkFlagRequired("file")
+			}
+			if words[0] == "amend" || words[0] == "edit" || words[0] == "delete" || words[0] == "queue" {
 				f.Uint64Var(&o.request.Revision, "revision", 0, "Expected task revision")
 				cmd.MarkFlagRequired("revision")
 			}

@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -23,7 +24,7 @@ type DeliveryGate interface {
 }
 
 func (a *attempt) requiresDelivery() bool {
-	return a.Git != nil && a.Git.DeliveryID != "" && a.Outcome.Status == "done"
+	return a.Git != nil && a.Git.DeliveryID != "" && (a.Outcome.Status == "done" || a.Outcome.Status == "verified")
 }
 
 func (a *attempt) interrupt(w *Worker) error {
@@ -85,13 +86,24 @@ func (s *Supervisor) startDelivery(w *Worker, a *attempt, g t.Grant, gate Delive
 }
 
 func checkDelivery(ctx context.Context, exec t.Execution, g t.Grant, gate DeliveryGate, identity, sha string) []st.Receipt {
+	failures := 0
+	_, chain := gate.(branchGate)
 	for ctx.Err() == nil && time.Until(g.ValidUntil) > 5*time.Second && gate.Identity() == identity {
 		op, cancel := context.WithTimeout(ctx, 10*time.Second)
 		receipts, err := gate.Check(op, g.ProjectID, g.TaskID, g.AttemptID, sha)
 		expired := op.Err() != nil
 		cancel()
 		if err != nil || expired {
-			return nil
+			// Only retry reads. Keep the same attempt, identity, deadline and
+			// live grant. Never retry a denial or a conflicting Git proof.
+			var pathErr *os.PathError
+			failures++
+			if !chain || failures >= 3 || !(expired || errors.Is(err, t.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &pathErr)) {
+				return nil
+			}
+			receipts = nil
+		} else {
+			failures = 0
 		}
 		if receipts != nil {
 			return slices.Clone(receipts)

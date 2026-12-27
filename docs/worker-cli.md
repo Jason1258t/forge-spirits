@@ -29,6 +29,18 @@ forge-spirits session tail s1 --follow
 forge-spirits report show r1
 ```
 
+## Карточка и журнал
+
+В автономном профиле SQLite получите текущие revision и workspace.version через task show. В файле редактора укажите версию рабочего пространства числом. Следующий пример подходит для пустого журнала новой быстрой задачи. Запись комментария сохраняет ревизию исполнения. Для обновления полей передавайте полные fields и details. Файлы привязываются через [API загрузок](../backend/README.md).
+
+```sh
+printf '%s\n' '{"version":0,"note":{"kind":"observation","text":"Сначала дождаться загрузки datapacks"}}' > observation.json
+forge-spirits task amend site t7 --revision 1 --key stand-note-1 --file observation.json
+forge-spirits task show site t7
+```
+
+[Фича, подтверждение ордеров и изолированная выкладка](iteration-21.md) используют отдельные операторские утилиты forge-office и forge-delivery.
+
 ## Конфигурация
 
 [Локальный YAML](../contracts/worker/v1/local.yaml) · [Пример с Backend и облачными адаптерами](../contracts/worker/v1/connected.yaml) · [JSON Schema](../contracts/worker/v1/config.schema.json)

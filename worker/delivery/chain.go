@@ -244,3 +244,12 @@ func verifyObjects(ctx context.Context, repo repository, initial string, links [
 	}
 	return nil
 }
+
+// FeatureBranch is the actual branch bound by the operator's delivery plan.
+// A task's branch label cannot select a destination or grant publication.
+func (g *Gate) FeatureBranch() string {
+	if !g.ChainEnabled() {
+		return ""
+	}
+	return g.profile.Steps[0].Ref
+}

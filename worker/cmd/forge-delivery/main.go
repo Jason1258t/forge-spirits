@@ -18,7 +18,8 @@ import (
 	"forge.local/worker/strictjson"
 )
 
-const usage = `forge-delivery check-github -access ID -repository HTTPS_URL -base BRANCH [-expect SHA]
+const usage = `forge-delivery feature -state DIR -profile FILE -worker ID -feature ID -tip SHA -environment ID -target DIR (-sqlite FILE | -postgres-env NAME)
+forge-delivery check-github -access ID -repository HTTPS_URL -base BRANCH [-expect SHA]
 forge-delivery accept|reject -state DIR -profile FILE -order FILE -actor NAME -package FILE -reason TEXT
 forge-delivery deliver -state DIR -profile FILE -order FILE -actor NAME -package FILE
 forge-delivery reconcile -state DIR -profile FILE -order FILE -actor NAME
@@ -64,6 +65,9 @@ func run(ctx context.Context, args []string, out, diagnostic io.Writer) int {
 	flags.Usage = func() { fmt.Fprintln(diagnostic, usage) }
 	var state, profile, order, actor, path, reason, project, acceptance string
 	var endpoint, tokenEnv string
+	if args[0] == "feature" {
+		return feature(ctx, flags, args[1:], out, diagnostic)
+	}
 	if args[0] == "check-github" {
 		id := flags.String("access", "", "GitHub App access ID")
 		repo := flags.String("repository", "", "exact HTTPS repository URL from the operator policy")

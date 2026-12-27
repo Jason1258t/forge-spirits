@@ -26,6 +26,7 @@ func (s *Supervisor) enabled() bool {
 }
 
 type attempt struct {
+	FeatureBase                                    string `json:",omitempty"`
 	Recovery                                       *interruptionReview
 	Git                                            *gitJob
 	Claim                                          t.Claim
@@ -45,6 +46,12 @@ func (a *attempt) write(op string) t.Write {
 func (s *Supervisor) reserved(list []*attempt) int {
 	count := 0
 	for _, a := range list {
+		// An accepted patch waiting for the local branch still owns that
+		// branch (reserve below), but no longer owns a Contractor process.
+		if a.FeatureBase != "" && (a.Stage == "delivering" || a.Stage == "confirmed" || a.Stage == "finishing" ||
+			(a.Stage == "interrupted" || a.Stage == "closing-review") && a.requiresDelivery() && a.Git.PreliminaryID != "" && a.Git.Result.Reason == "passed") {
+			continue
+		}
 		if a.Stage != "closed" && a.Stage != "absent" {
 			count++
 		}
@@ -226,6 +233,9 @@ func (s *Supervisor) advance(ctx context.Context, w *Worker, a *attempt) error {
 				}
 				return a.interrupt(w)
 			}
+			if a.FeatureBase != "" && profile.Commit != a.FeatureBase {
+				return a.interrupt(w)
+			}
 			if a.Git.Chain && a.Git.BaseID == "" {
 				if r.Grant.Fence == "" || time.Until(r.Grant.ValidUntil) <= 5*time.Second || !time.Now().Before(a.Due) {
 					return a.interrupt(w)
@@ -278,6 +288,11 @@ func (s *Supervisor) advance(ctx context.Context, w *Worker, a *attempt) error {
 		a.Stage = "delivering"
 		return w.save()
 	}
+	if a.FeatureBase != "" && a.Outcome.Status == "done" {
+		if err := a.verifiedOutcome(ctx, w); err != nil {
+			return a.hold(w)
+		}
+	}
 	a.Stage = "finishing"
 	if e = w.save(); e != nil {
 		return e
@@ -316,7 +331,7 @@ func (a *attempt) close(w *Worker) error {
 	a.Stage = "closed"
 	w.provisioner.next = time.Time{}
 	a.Status = a.Outcome.Status
-	if a.Status == "done" {
+	if a.Status == "done" || a.Status == "verified" {
 		a.Status = "completed"
 	}
 	if e := w.save(); e != nil {

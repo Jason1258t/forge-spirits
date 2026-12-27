@@ -571,3 +571,29 @@ func (p *expiredReviewPort) FailInterrupted(ctx context.Context, w ts.Write, c t
 	p.writes++
 	return p.Execution.Finish(ctx, w, p.grant, ts.Outcome{Status: "failed", ReportID: w.IdempotencyKey})
 }
+
+type retryingFeatureGate struct{ testGate }
+
+func (retryingFeatureGate) FeatureBranch() string { return "work" }
+
+func TestFeatureCheckReadRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := ts.Grant{Claim: ts.Claim{WorkerID: "home", AttemptID: "one", Generation: 1}, Fence: "bound", ValidUntil: time.Now().Add(time.Minute)}
+		port := &leasePort{reply: func(int) (ts.Resolution, error) { return ts.Resolution{Status: "active", Grant: &g}, nil }}
+		checks := 0
+		gate := retryingFeatureGate{testGate{"v1", func(context.Context, [4]string) ([]st.Receipt, error) {
+			checks++
+			if checks == 1 {
+				return nil, ts.ErrUnavailable
+			}
+			if checks == 2 {
+				return nil, nil
+			}
+			return []st.Receipt{{OperationID: "one", Kind: "merge", Status: "confirmed"}}, nil
+		}}}
+		got := checkDelivery(t.Context(), port, g, gate, "v1", "digest")
+		if !confirmed("one", got) || checks != 3 || port.read != 2 || len(port.writes) != 0 {
+			t.Fatal(checks, port.read, got)
+		}
+	})
+}
