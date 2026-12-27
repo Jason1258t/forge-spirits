@@ -13,8 +13,9 @@ import (
 // Freeze the group before killing it, including any late arrivals.
 func killProcessGroup(pgid int) {
 	deadline := time.Now().Add(100 * time.Millisecond)
+	freezeUntil := deadline.Add(-25 * time.Millisecond)
 	var previous map[int32]struct{}
-	for time.Now().Before(deadline) {
+	for time.Now().Before(freezeUntil) {
 		if err := syscall.Kill(-pgid, syscall.SIGSTOP); err != nil {
 			if err == syscall.ESRCH {
 				return
@@ -44,5 +45,27 @@ func killProcessGroup(pgid int) {
 		previous = stopped
 		time.Sleep(5 * time.Millisecond)
 	}
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	// A fork can still complete after the last stopped snapshot, especially
+	// if the deadline elapsed under load. Recheck the same group after the
+	// signal and stop immediately when only zombies remain.
+	for {
+		if syscall.Kill(-pgid, syscall.SIGKILL) != nil || !time.Now().Before(deadline) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+		members, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
+		if err != nil {
+			return
+		}
+		live := false
+		for _, member := range members {
+			if member.Proc.P_stat != 5 { // SZOMB
+				live = true
+				break
+			}
+		}
+		if !live {
+			return
+		}
+	}
 }
