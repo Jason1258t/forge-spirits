@@ -29,6 +29,10 @@ var (
 )
 
 func fail(w http.ResponseWriter, err error) {
+	failDetail(w, err, "")
+}
+
+func failDetail(w http.ResponseWriter, err error, message string) {
 	p := problem{503, "unavailable"}
 	var specific problem
 	switch {
@@ -53,7 +57,10 @@ func fail(w http.ResponseWriter, err error) {
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(p.status)
-	w.Write(encode(object{"code": p.code, "message": p.code, "requestId": uuid.NewString(), "retryable": p.code == "unavailable" || p.status == 429}))
+	if message == "" {
+		message = p.code
+	}
+	w.Write(encode(object{"code": p.code, "message": message, "requestId": uuid.NewString(), "retryable": p.code == "unavailable" || p.status == 429}))
 }
 
 type request struct {
@@ -133,7 +140,11 @@ func (s *Server) Panel() http.Handler {
 				data, err = q.modules()
 			case "setProjectArchive":
 				data, err = q.setProjectArchive()
-			case "listProjects", "listTasks", "getTask", "createTask", "replaceTaskFields", "deleteTask", "enqueueTask":
+			case "uploadTaskAttachment":
+				data, err = q.uploadTaskAttachment(r)
+			case "downloadTaskAttachment":
+				err = q.downloadTaskAttachment(w)
+			case "listProjects", "listTasks", "getTask", "createTask", "replaceTaskFields", "deleteTask", "enqueueTask", "taskCapabilities", "amendTask", "createFullTask":
 				data, err = q.tasks()
 			case "submitCommand", "getCommand":
 				data, err = q.command()
@@ -141,10 +152,10 @@ func (s *Server) Panel() http.Handler {
 				data, err = q.projection(w)
 			}
 			if err != nil {
-				fail(w, err)
+				failDetail(w, err, q.cycleMessage(err))
 				return
 			}
-			if op == "downloadArtifact" {
+			if op == "downloadArtifact" || op == "downloadTaskAttachment" {
 				return
 			}
 			if status == 204 {
@@ -187,8 +198,13 @@ func (s *Server) Panel() http.Handler {
 	const worker = "/workers/{workerId}"
 	route("GET", "/projects", "listProjects", "ProjectPage", 200)
 	route("PUT", "/projects/{projectId}/archive", "setProjectArchive", "ArchiveState", 200)
+	route("GET", "/projects/{projectId}/task-capabilities", "taskCapabilities", "TaskCapabilities", 200)
+	route("POST", "/projects/{projectId}/task-uploads", "uploadTaskAttachment", "TaskAttachment", 200)
+	route("GET", task+"/attachments/{artifactId}/content", "downloadTaskAttachment", "", 200)
+	route("PUT", task+"/workspace", "amendTask", "Task", 200)
 	route("GET", tasks, "listTasks", "TaskPage", 200)
 	route("POST", tasks, "createTask", "Task", 201)
+	route("POST", tasks+"/full", "createFullTask", "Task", 201)
 	route("GET", task, "getTask", "Task", 200)
 	route("PUT", task, "replaceTaskFields", "Task", 200)
 	route("DELETE", task, "deleteTask", "", 204)
@@ -254,6 +270,13 @@ func (q *request) parse(r *http.Request) error {
 		return nil
 	}
 	ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if q.Operation == "uploadTaskAttachment" {
+		if ct != "application/octet-stream" || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Encoding") != "" {
+			return invalid
+		}
+		q.Action = r.Header.Get("X-File-Purpose")
+		return nil
+	}
 	if ct != "application/json" {
 		return invalid
 	}
@@ -263,6 +286,10 @@ func (q *request) parse(r *http.Request) error {
 	}
 	model := "TaskFields"
 	switch q.Operation {
+	case "amendTask":
+		model = "TaskEdit"
+	case "createFullTask":
+		model = "TaskFullCreate"
 	case "setProjectArchive":
 		model = "ArchiveInput"
 	case "connectRepository":
@@ -298,6 +325,16 @@ func (q *request) parse(r *http.Request) error {
 		}
 	}
 	q.Action = field(q.body, "action")
+	if model == "TaskEdit" {
+		switch {
+		case q.body["cancel"] == true:
+			q.Action = "cancel"
+		case q.body["revoke"] == true:
+			q.Action = "revoke"
+		case q.body["note"] != nil:
+			q.Action = "note"
+		}
+	}
 	q.Attempt = field(q.body, "attemptId")
 	return nil
 }

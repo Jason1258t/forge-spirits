@@ -57,6 +57,40 @@ check(model("AnalyticsSummary"), {"items": [], "marker": "private"}, False)
 for field in ("workerId", "adapter", "connectionString"):
     check(model("Task"), {**example["Task"], field: "hidden"}, False)
 check(model("TaskFields"), {**example["TaskFields"], "status": "done"}, False)
+check(model("Task"), {**example["Task"], "status": "verified"})
+check(model("TaskCapabilities"), {"workspace": True, "attachments": False})
+check(model("TaskCapabilities"), {"workspace": False}, False)
+member = dict(id="mechanics", title="Mechanics", branch="work", policy="together", position=1, size=3)
+check(model("TaskFeature"), member)
+for extra in (dict(position=0), dict(policy="always"), dict(size=257), dict(verified=True)):
+    check(model("TaskFeature"), {**member, **extra}, False)
+attachment = dict(id="upload-1", name="stand.txt", purpose="diagnostic", mediaType="text/plain",
+                  sha256="f" * 64, sizeBytes=123)
+check(model("TaskEdit"), dict(version=0, fields=example["TaskFields"], attachment=attachment))
+check(model("TaskEdit"), dict(version=2, attachments=[attachment], detachIds=["old"]))
+check(model("TaskEdit"), dict(version=2, detachIds=["old", "old"]), False)
+details = dict(kind="feature", area="", priority=1, assignee="", due="", branch="work",
+               repository="", sourceUrl="", constraints="", autonomous=False, tags=[], related=[],
+               checklist=[], documents=[], planId="", feature=member, orders=[])
+full = dict(version=0, fields=example["TaskFields"], details=details, attachments=[attachment])
+check(model("TaskFullCreate"), full)
+for extra in (dict(version=1), dict(cancel=True), dict(attachment=attachment), dict(detachIds=["other"])):
+    check(model("TaskFullCreate"), {**full, **extra}, False)
+for missing in ("fields", "version", "details"):
+    check(model("TaskFullCreate"), {key: value for key, value in full.items() if key != missing}, False)
+for extra in (dict(sha256="0"), dict(sizeBytes=8388609), dict(purpose="result"), dict(uri="private")):
+    check(model("TaskAttachment"), {**attachment, **extra}, False)
+check(model("TaskEdit"), dict(version=1, note=dict(kind="observation", text="stand ready")))
+for extra in (dict(status="verified"), dict(implementation={}), dict(receipts=[]), dict(author="other"),
+              dict(note=dict(kind="observation", text="test", actor="other")), dict(archived=True)):
+    check(model("TaskEdit"), {"version": 1, **extra}, False)
+for path, verb, op in (("task-capabilities", "get", "taskCapabilities"),
+                       ("task-uploads", "post", "uploadTaskAttachment"),
+                       ("tasks/full", "post", "createFullTask"),
+                       ("tasks/{taskId}/workspace", "put", "amendTask"),
+                       ("tasks/{taskId}/attachments/{artifactId}/content", "get", "downloadTaskAttachment")):
+    endpoint = api["paths"]["/projects/{projectId}/" + path]
+    assert set(endpoint) == {verb} and endpoint[verb]["operationId"] == op
 check(model("CommandRequest"), {"action": "cancelAttempt", "expectedEpoch": "boot7"}, False)
 check(model("CommandRequest"), {"action": "resume"}, False)
 check(model("ArchiveInput"), {"archived": True})

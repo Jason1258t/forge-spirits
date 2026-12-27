@@ -562,6 +562,155 @@ paths:
                 $ref: '#/components/schemas/ArchiveState'
         default:
           $ref: '#/components/responses/Error'
+  /projects/{projectId}/task-capabilities:
+    get:
+      operationId: taskCapabilities
+      description: Task workspace v1 and staging support for this project. A write still needs authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Installed extensions
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskCapabilities'}
+        default:
+          $ref: '#/components/responses/Error'
+  /projects/{projectId}/task-uploads:
+    post:
+      operationId: uploadTaskAttachment
+      description: Stage immutable private bytes for this actor and project. Retry an interrupted request with the same headers, key and body. Linking is a separate task edit.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+      - name: X-File-Name
+        in: header
+        required: true
+        description: UTF-8 filename encoded with encodeURIComponent.
+        schema: {type: string}
+      - name: X-File-Purpose
+        in: header
+        required: true
+        schema: {type: string, enum: [input, diagnostic]}
+      - name: X-File-SHA256
+        in: header
+        required: true
+        schema: {type: string, pattern: '^[0-9a-f]{64}$'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Verified upload metadata for an amendTask request
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskAttachment'}
+        default:
+          $ref: '#/components/responses/Error'
+  /projects/{projectId}/tasks/{taskId}/attachments/{artifactId}/content:
+    get:
+      operationId: downloadTaskAttachment
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: taskId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: artifactId
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Private verified bytes, download only
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        default:
+          $ref: '#/components/responses/Error'
+  /projects/{projectId}/tasks/{taskId}/workspace:
+    put:
+      operationId: amendTask
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^"[1-9][0-9]{0,19}"$
+      responses:
+        '200':
+          description: TaskService result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskEdit'
+  /projects/{projectId}/tasks/full:
+    post:
+      operationId: createFullTask
+      description: Atomically create a pending task with its plan, feature membership and all staged attachments. No partial task is visible if validation fails.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TaskFullCreate'}
+      responses:
+        '201':
+          description: TaskService result for this intent
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Task'}
+        default:
+          $ref: '#/components/responses/Error'
   /projects/{projectId}/tasks:
     get:
       operationId: listTasks
@@ -1659,12 +1808,227 @@ components:
           - running
           - blocked
           - review
+          - verified
           - done
           - failed
           - cancelled
           - unknown
         fields:
           $ref: '#/components/schemas/TaskFields'
+        workspace:
+          $ref: '#/components/schemas/TaskWorkspace'
+    TaskCapabilities:
+      type: object
+      additionalProperties: false
+      required: [workspace, attachments]
+      properties:
+        workspace: {type: boolean}
+        attachments: {type: boolean}
+        fullCreate: {type: boolean}
+    TaskFeature:
+      type: object
+      additionalProperties: false
+      description: Ordered feature members share a branch and policy. Only the previous feature member may satisfy the implementation milestone. Every dependsOn link still requires done.
+      required: [id, title, branch, policy, position, size]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+        title: {type: string, minLength: 1, maxLength: 512}
+        branch: {type: string, minLength: 1, maxLength: 200}
+        policy: {type: string, enum: [together, sequential, immediate]}
+        position: {type: integer, minimum: 1, maximum: 256}
+        size: {type: integer, minimum: 1, maximum: 256}
+    TaskItem:
+      type: object
+      additionalProperties: false
+      required: [id, text, checked, evidence]
+      properties:
+        id: {type: string}
+        text: {type: string, minLength: 1, maxLength: 2048}
+        checked: {type: boolean}
+        evidence: {type: string, maxLength: 1024}
+    TaskMark:
+      type: object
+      additionalProperties: false
+      required: [id, text, checked, evidence, actor, at, removed]
+      properties:
+        id: {type: string}
+        text: {type: string, minLength: 1, maxLength: 2048}
+        checked: {type: boolean}
+        evidence: {type: string, maxLength: 1024}
+        actor: {type: string}
+        at: {type: string, format: date-time}
+        removed: {type: boolean}
+    TaskDocument:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, body, stages]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [plan, document]}
+        title: {type: string, minLength: 1, maxLength: 512}
+        body: {type: string, maxLength: 262144}
+        stages: {type: [array, 'null'], items: {type: string}}
+    TaskEdition:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, body, stages, version, actor, at]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [plan, document]}
+        title: {type: string, minLength: 1, maxLength: 512}
+        body: {type: string, maxLength: 262144}
+        stages: {type: [array, 'null'], items: {type: string}}
+        version: {type: integer, minimum: 1}
+        actor: {type: string}
+        at: {type: string, format: date-time}
+    TaskAttachment:
+      type: object
+      additionalProperties: false
+      required: [id, name, purpose, mediaType, sha256, sizeBytes]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+        name: {type: string, minLength: 1, maxLength: 255}
+        purpose: {type: string, enum: [input, diagnostic]}
+        mediaType: {type: string}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        sizeBytes: {type: integer, minimum: 1, maximum: 8388608}
+    TaskNote:
+      type: object
+      additionalProperties: false
+      required: [kind, text]
+      properties:
+        kind: {type: string, minLength: 1, maxLength: 48}
+        text: {type: string, minLength: 1, maxLength: 16384}
+        orderId: {type: string}
+        attemptId: {type: string}
+        documentId: {type: string}
+        attachmentId: {type: string}
+        evidence: {type: string, maxLength: 1024}
+    TaskEntry:
+      type: object
+      additionalProperties: false
+      required: [kind, text, orderId, attemptId, documentId, attachmentId, evidence, sequence, actor, at]
+      properties:
+        kind: {type: string, minLength: 1, maxLength: 48}
+        text: {type: string, minLength: 1, maxLength: 16384}
+        orderId: {type: string}
+        attemptId: {type: string}
+        documentId: {type: string}
+        attachmentId: {type: string}
+        evidence: {type: string, maxLength: 1024}
+        sequence: {type: integer, minimum: 1}
+        actor: {type: string}
+        at: {type: string, format: date-time}
+    TaskDetails:
+      type: object
+      additionalProperties: false
+      required: [kind, area, priority, assignee, due, branch, repository, sourceUrl, constraints, autonomous, tags, related, checklist, documents, planId, feature, orders]
+      properties:
+        kind: {type: string}
+        area: {type: string}
+        priority: {type: integer, minimum: 0, maximum: 5}
+        assignee: {type: string}
+        due: {type: string}
+        branch: {type: string}
+        repository: {type: string}
+        sourceUrl: {type: string}
+        constraints: {type: string}
+        autonomous: {type: [boolean, 'null']}
+        tags: {type: [array, 'null'], maxItems: 100, items: {type: string}}
+        related: {type: [array, 'null'], items: {type: string}}
+        checklist: {type: [array, 'null'], maxItems: 1000, items: {$ref: '#/components/schemas/TaskItem'}}
+        documents: {type: [array, 'null'], maxItems: 64, items: {$ref: '#/components/schemas/TaskDocument'}}
+        planId: {type: string}
+        feature:
+          anyOf:
+          - {$ref: '#/components/schemas/TaskFeature'}
+          - {type: 'null'}
+        orders: {type: [array, 'null'], maxItems: 64, items: {type: string}}
+    TaskImplementation:
+      type: object
+      additionalProperties: false
+      required: [authority, projectId, taskId, attemptId, workerId, generation, revision, base, commit, tree, sha256, verification, reportId, planId, planVersion]
+      properties:
+        authority: {type: string}
+        projectId: {type: string}
+        taskId: {type: string}
+        attemptId: {type: string}
+        workerId: {type: string}
+        generation: {type: integer}
+        revision: {type: integer}
+        base: {type: string}
+        commit: {type: string}
+        tree: {type: string}
+        sha256: {type: string}
+        verification: {type: string}
+        reportId: {type: string}
+        planId: {type: string}
+        planVersion: {type: integer}
+        inputAttemptId: {type: string}
+        inputGeneration: {type: integer}
+        inputRevision: {type: integer}
+    TaskOrderResult:
+      type: object
+      additionalProperties: false
+      required: [id, attemptId, commit, operationId, environment, artifactSHA256, tip, evidence]
+      properties:
+        id: {type: string}
+        attemptId: {type: string}
+        commit: {type: string}
+        operationId: {type: string}
+        environment: {type: string}
+        artifactSHA256: {type: string}
+        tip: {type: string}
+        evidence: {type: string}
+    TaskWorkspace:
+      type: object
+      additionalProperties: false
+      description: Journal, mark history and document editions are omitted as null on list pages. Read the task for full context.
+      required: [version, number, author, createdAt, updatedAt, details, history, marks, journal, attachments, implementation, receipts, archived]
+      properties:
+        version: {type: integer, minimum: 0}
+        number: {type: string}
+        author: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        details: {$ref: '#/components/schemas/TaskDetails'}
+        history: {type: [array, 'null'], items: {$ref: '#/components/schemas/TaskEdition'}}
+        marks: {type: [array, 'null'], items: {$ref: '#/components/schemas/TaskMark'}}
+        journal: {type: [array, 'null'], items: {$ref: '#/components/schemas/TaskEntry'}}
+        attachments: {type: [array, 'null'], items: {$ref: '#/components/schemas/TaskAttachment'}}
+        implementation:
+          anyOf:
+          - {$ref: '#/components/schemas/TaskImplementation'}
+          - {type: 'null'}
+        receipts: {type: [array, 'null'], items: {$ref: '#/components/schemas/TaskOrderResult'}}
+        deployment: {$ref: '#/components/schemas/TaskOrderResult'}
+        archived: {type: boolean}
+    TaskFullCreate:
+      type: object
+      additionalProperties: false
+      required: [version, fields, details]
+      properties:
+        version: {type: integer, const: 0}
+        fields: {$ref: '#/components/schemas/TaskFields'}
+        details: {$ref: '#/components/schemas/TaskDetails'}
+        attachments: {type: array, maxItems: 128, items: {$ref: '#/components/schemas/TaskAttachment'}}
+    TaskEdit:
+      type: object
+      additionalProperties: false
+      description: Version is the observed workspace version or zero when absent. Supply the task revision separately in If-Match. Only include sections being changed.
+      required: [version]
+      minProperties: 2
+      properties:
+        version: {type: integer, minimum: 0, maximum: 9007199254740991}
+        fields: {$ref: '#/components/schemas/TaskFields'}
+        details: {$ref: '#/components/schemas/TaskDetails'}
+        note: {$ref: '#/components/schemas/TaskNote'}
+        attachment: {$ref: '#/components/schemas/TaskAttachment'}
+        attachments: {type: array, maxItems: 128, items: {$ref: '#/components/schemas/TaskAttachment'}}
+        detachIds: {type: array, uniqueItems: true, maxItems: 128, items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}}
+        detach: {type: string}
+        cancel: {type: boolean}
+        revoke: {type: boolean}
     QueueRequest:
       type: object
       additionalProperties: false

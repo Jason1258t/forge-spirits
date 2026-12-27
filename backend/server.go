@@ -169,6 +169,11 @@ func (s *Server) init() error {
   authority TEXT NOT NULL, project TEXT NOT NULL, revision INTEGER NOT NULL,
   archived INTEGER NOT NULL, actor TEXT NOT NULL, intent TEXT NOT NULL,
   PRIMARY KEY(authority,project,revision), UNIQUE(authority,actor,intent));
+ CREATE TABLE IF NOT EXISTS panel_uploads(
+  authority TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL, intent TEXT NOT NULL,
+  artifact TEXT PRIMARY KEY, fingerprint BLOB NOT NULL, size INTEGER NOT NULL, started INTEGER NOT NULL,
+  UNIQUE(authority,actor,intent));
+ CREATE INDEX IF NOT EXISTS upload_quota ON panel_uploads(authority,project,started);
  CREATE TABLE IF NOT EXISTS cursors(id TEXT PRIMARY KEY, scope TEXT, value TEXT, expires INTEGER, UNIQUE(scope,value));
  CREATE INDEX IF NOT EXISTS cursor_expiry ON cursors(expires);
  `)
