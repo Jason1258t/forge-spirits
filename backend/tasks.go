@@ -71,7 +71,11 @@ func (q *request) catalogPage() (object, error) {
 		next = p.NextPageToken
 		for _, v := range p.Items {
 			if q.allowed(Access{Operation: "listTasks", Project: v.ProjectID}) {
-				items = append(items, object{"projectId": v.ProjectID, "name": v.Name})
+				archived, rev, err := archiveState(q, q.db, authority, v.ProjectID)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, object{"projectId": v.ProjectID, "name": v.Name, "archive": archiveResult(archived, rev)})
 			}
 		}
 	} else {

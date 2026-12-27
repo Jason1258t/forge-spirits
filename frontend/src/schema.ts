@@ -235,6 +235,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{projectId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Change shared panel visibility only. Does not stop work or delete project data. */
+        put: operations["setProjectArchive"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{projectId}/tasks": {
         parameters: {
             query?: never;
@@ -599,6 +616,14 @@ export interface components {
         Project: {
             projectId: string;
             name: string;
+            archive?: components["schemas"]["ArchiveState"];
+        };
+        ArchiveInput: {
+            archived: boolean;
+        };
+        ArchiveState: {
+            archived: boolean;
+            revision: string;
         };
         TaskFields: {
             title: string;
@@ -1216,6 +1241,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setProjectArchive: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveInput"];
+            };
+        };
+        responses: {
+            /** @description Saved panel visibility at this revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
                 };
             };
             default: components["responses"]["Error"];

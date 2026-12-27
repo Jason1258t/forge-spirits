@@ -4,6 +4,12 @@
 
 Модуль `forge.local/backend` реализует операции [OpenAPI v1](../contracts/panel/v1/openapi.yaml), публичный [поток панели](../contracts/panel/v1/stream.schema.json), двусторонний [WorkerControl.Connect](../contracts/worker/v1/control.proto) и [приём событий Worker](../contracts/worker/v1/events.schema.json). Для полной сборки нужны Go 1.26 и соседние каталоги `contracts/`, `taskpg/` и `worker/`. Библиотека Backend использует порты контрактов. Отдельная команда общей установки подключает tasksqlite и localstore без транспорта Worker.
 
+## Архив проектов в панели
+
+Backend хранит видимость проектов в своей базе по идентификатору источника TaskService и проекта. В `GET /api/v1/projects` у каждого доступного проекта есть `archive.archived` и строковая `archive.revision`. Для изменения видимости отправьте `PUT /api/v1/projects/{projectId}/archive` с телом `{"archived":true}` или `{"archived":false}`, заголовком `If-Match` с ревизией в кавычках и новым `Idempotency-Key`. Требуются права `setProjectArchive`, `listProjects` и `listTasks` для целевого проекта. При потере ответа перечитайте список. Повтор исходного запроса с прежним ключом возвращает сохранённый результат даже после последующих изменений.
+
+Архив влияет только на отображение в панели. TaskService, доступ к истории и выдача задач остаются прежними. Проверка из каталога Backend выполняется командой `go test -run TestPanelArchive .`.
+
 ## Общий профиль с постоянным хранилищем
 
 Из `backend/` выполните

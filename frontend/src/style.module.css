@@ -1419,3 +1419,78 @@ dialog > p {
     display: none;
   }
 }
+.projectMenu {
+  position: relative;
+  min-width: 0;
+  max-width: 215px;
+}
+.projectMenu > button {
+  max-width: 100%;
+  color: var(--fs-ink);
+  font-size: 14px;
+}
+.projectMenu span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.projectPopup {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(286px, calc(100vw - 24px));
+  background: var(--fs-surface);
+  border: 1px solid var(--fs-edge);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px #0007;
+  padding: 10px;
+  overflow-wrap: anywhere;
+  max-height: calc(100dvh - 90px);
+  overflow: auto;
+  font-size: 14px;
+}
+.projectPopup p {
+  color: var(--fs-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.projectPopup [role='alert'] {
+  color: var(--fs-danger);
+}
+.projectPopup [aria-current='true'],
+.projectPopup [aria-pressed='true'] {
+  background: #282741;
+  color: var(--fs-iris);
+}
+.projectRows {
+  margin: 8px 0;
+  padding: 6px 0;
+  border-block: 1px solid var(--fs-edge);
+  max-height: 42dvh;
+  overflow: auto;
+}
+.projectRows button {
+  width: 100%;
+  justify-content: space-between;
+  color: var(--fs-ink);
+  min-height: 36px;
+}
+@media (max-width: 740px) {
+  .projectMenu {
+    position: static;
+    max-width: 37vw;
+  }
+  .projectMenu > button {
+    padding: 4px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .projectMenu > button svg:first-child {
+    display: none;
+  }
+  .projectPopup {
+    left: 12px;
+    top: 50px;
+  }
+}

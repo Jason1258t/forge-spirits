@@ -59,6 +59,11 @@ for field in ("workerId", "adapter", "connectionString"):
 check(model("TaskFields"), {**example["TaskFields"], "status": "done"}, False)
 check(model("CommandRequest"), {"action": "cancelAttempt", "expectedEpoch": "boot7"}, False)
 check(model("CommandRequest"), {"action": "resume"}, False)
+check(model("ArchiveInput"), {"archived": True})
+check(model("ArchiveInput"), {"archived": "false"}, False)
+check(model("ArchiveInput"), {"archived": True, "delete": True}, False)
+check(model("ArchiveState"), {"archived": False, "revision": "1"})
+check(model("ArchiveState"), {"archived": True, "revision": "0"}, False)
 profiles = api["paths"]["/repository-profiles"]
 assert set(profiles) == {"get", "post"}
 for verb, op, response in (("get", "listRepositoryProfiles", "RepositoryProfilePage"),

@@ -1,3 +1,4 @@
+import { ProjectMenu } from './ProjectMenu'
 import { Repositories } from './Repositories'
 import { Office } from './Office'
 import { createRoot } from 'react-dom/client'
@@ -95,7 +96,8 @@ function App() {
   if (projects.error) return <ErrorBox error={projects.error} retry={projects.refetch} />
   if (!projects.data) return <Loading />
   const all = projects.data.items
-  const project = all.find((p) => p.projectId === id) ?? all[0]
+  const active = all.filter((p) => !p.archive?.archived)
+  const project = active.find((p) => p.projectId === id) ?? active[0]
 
   return (
     <Workspace key={project?.projectId ?? 'no-project'} project={project} all={all} select={select} />
@@ -215,24 +217,32 @@ function Workspace({
           <img src="/spirit.svg" alt="" width="34" height="34" />
           <span>Forge Spirits</span>
         </div>
-        {project && (workspace || (!demo && section === 'office')) && (
-          <Select
-            label="Проект"
-            value={p}
-            onChange={select}
-            content={
-              <>
-                <Layers3 data-color="iris" />
-                <span>{project.name}</span>
-              </>
-            }
-          >
-            {all.map((x) => (
-              <option key={x.projectId} value={x.projectId}>
-                {x.name}
-              </option>
-            ))}
-          </Select>
+        {!demo &&
+        all.length > 0 &&
+        all.every((x) => x.archive) &&
+        (workspace || section === 'office') ? (
+          <ProjectMenu project={project} all={all} select={select} />
+        ) : (
+          project &&
+          (workspace || (!demo && section === 'office')) && (
+            <Select
+              label="Проект"
+              value={p}
+              onChange={select}
+              content={
+                <>
+                  <Layers3 data-color="iris" />
+                  <span>{project.name}</span>
+                </>
+              }
+            >
+              {all.map((x) => (
+                <option key={x.projectId} value={x.projectId}>
+                  {x.name}
+                </option>
+              ))}
+            </Select>
+          )
         )}
         {!demo && workspace && (
           <button
@@ -312,7 +322,7 @@ function Workspace({
         (workerError ?? <WorkerList workers={workers.data!.items} tasks={items} open={open} />)
       ) : !project ? (
         <div className={s.empty}>
-          Нет доступных проектов
+          {all.length ? 'Все проекты в архиве' : 'Нет доступных проектов'}
           {!demo && (
             <button className={s.outline} onClick={() => manage(true)}>
               Подключить репозиторий

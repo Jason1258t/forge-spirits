@@ -131,6 +131,8 @@ func (s *Server) Panel() http.Handler {
 			case "getModelMatrix", "listConnections", "saveConnection", "deleteConnection", "testConnection",
 				"listRoutes", "saveRoute", "deleteRoute", "analyticsSummary", "operationsSummary":
 				data, err = q.modules()
+			case "setProjectArchive":
+				data, err = q.setProjectArchive()
 			case "listProjects", "listTasks", "getTask", "createTask", "replaceTaskFields", "deleteTask", "enqueueTask":
 				data, err = q.tasks()
 			case "submitCommand", "getCommand":
@@ -179,6 +181,7 @@ func (s *Server) Panel() http.Handler {
 	const task = tasks + "/{taskId}"
 	const worker = "/workers/{workerId}"
 	route("GET", "/projects", "listProjects", "ProjectPage", 200)
+	route("PUT", "/projects/{projectId}/archive", "setProjectArchive", "ArchiveState", 200)
 	route("GET", tasks, "listTasks", "TaskPage", 200)
 	route("POST", tasks, "createTask", "Task", 201)
 	route("GET", task, "getTask", "Task", 200)
@@ -255,6 +258,8 @@ func (q *request) parse(r *http.Request) error {
 	}
 	model := "TaskFields"
 	switch q.Operation {
+	case "setProjectArchive":
+		model = "ArchiveInput"
 	case "connectRepository":
 		model = "RepositoryInput"
 	case "saveRoute":

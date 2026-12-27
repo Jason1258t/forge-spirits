@@ -419,6 +419,44 @@ paths:
                 $ref: '#/components/schemas/ProjectPage'
         default:
           $ref: '#/components/responses/Error'
+  /projects/{projectId}/archive:
+    put:
+      operationId: setProjectArchive
+      description: Change shared panel visibility only. Does not stop work or delete project data.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^"[1-9][0-9]{0,19}"$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArchiveInput'
+      responses:
+        '200':
+          description: Saved panel visibility at this revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArchiveState'
+        default:
+          $ref: '#/components/responses/Error'
   /projects/{projectId}/tasks:
     get:
       operationId: listTasks
@@ -1360,6 +1398,21 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+        archive:
+          $ref: '#/components/schemas/ArchiveState'
+    ArchiveInput:
+      type: object
+      additionalProperties: false
+      required: [archived]
+      properties:
+        archived: {type: boolean}
+    ArchiveState:
+      type: object
+      additionalProperties: false
+      required: [archived, revision]
+      properties:
+        archived: {type: boolean}
+        revision: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
     TaskFields:
       type: object
       additionalProperties: false

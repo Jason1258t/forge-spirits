@@ -270,6 +270,12 @@ export const api = {
       body: { revision: c.revision },
     }),
 
+  setProjectArchive: (project: S['Project'], archived: boolean) =>
+    send<S['ArchiveState']>('/projects/' + id(project.projectId) + '/archive', {
+      method: 'PUT',
+      revision: project.archive!.revision,
+      body: { archived },
+    }),
   projects: () => pages<S['ProjectPage']>('/projects'),
   workers: () => pages<S['WorkerPage']>('/workers'),
   tasks: (p: string) => pages<S['TaskPage']>(tasks(p)),

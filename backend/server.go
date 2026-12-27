@@ -165,6 +165,10 @@ func (s *Server) init() error {
  CREATE TABLE IF NOT EXISTS epochs(worker TEXT, epoch TEXT, PRIMARY KEY(worker,epoch));
  CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY, worker TEXT, actor TEXT, intent TEXT,
   status TEXT, body BLOB NOT NULL, target BLOB NOT NULL, UNIQUE(worker,actor,intent));
+ CREATE TABLE IF NOT EXISTS panel_archive(
+  authority TEXT NOT NULL, project TEXT NOT NULL, revision INTEGER NOT NULL,
+  archived INTEGER NOT NULL, actor TEXT NOT NULL, intent TEXT NOT NULL,
+  PRIMARY KEY(authority,project,revision), UNIQUE(authority,actor,intent));
  CREATE TABLE IF NOT EXISTS cursors(id TEXT PRIMARY KEY, scope TEXT, value TEXT, expires INTEGER, UNIQUE(scope,value));
  CREATE INDEX IF NOT EXISTS cursor_expiry ON cursors(expires);
  `)
