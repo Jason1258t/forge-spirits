@@ -8,7 +8,7 @@
 
 > Forge Spirits публикует проверенные изменения в рабочей ветке выбранного репозитория и открывает pull request для ревью.
 
-**Homepage URL** — [https://github.com/Jason1258t/opencode-worker/tree/release-1.0.0](https://github.com/Jason1258t/opencode-worker/tree/release-1.0.0)
+**Homepage URL** — [https://github.com/Jason1258t/forge-spirits/tree/release-1.0.0](https://github.com/Jason1258t/forge-spirits/tree/release-1.0.0)
 
 В этой ветке находится README Forge Spirits со статусом выпуска и инструкциями по запуску. Ветка `main` пока описывает прежний OpenCode Worker. После переименования репозитория или смены основной ветки проверьте, что ссылка открывает актуальное описание Forge Spirits.
 
