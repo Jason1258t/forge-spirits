@@ -226,6 +226,14 @@ func matrixDetail(item gateway.ModelMatrixItem) string {
 		return "С проверки прошла минута или больше. Результат больше не влияет на выбор."
 	}
 	switch item.Detail {
+	case "sybil_live":
+		return "Модель в сети. Свободная мощность для генерации не гарантирована."
+	case "sybil_sleeping":
+		return "Модель спит. Worker не пробуждает её автоматически."
+	case "sybil_coming_soon":
+		return "Модель скоро появится в Sybil. Запуск пока недоступен."
+	case "sybil_unknown":
+		return "В каталоге Sybil нет отметки доступности. Запуск требует подтверждения live."
 	case "disabled":
 		return "Подключение выключено и пропускается при выборе."
 	case "not_checked":

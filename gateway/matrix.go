@@ -18,6 +18,7 @@ type ModelMatrixItem struct {
 	Harnesses    []string    `json:"harnesses"`
 	Enabled      bool        `json:"enabled"`
 	Status       string      `json:"status"`
+	Serving      string      `json:"serving,omitempty"`
 	Detail       string      `json:"detail"`
 	ObservedAt   *time.Time  `json:"observedAt"`
 	Inference    []Inference `json:"inference,omitempty"`
@@ -63,9 +64,25 @@ WHERE c.data IS NOT NULL ORDER BY c.id,i.harness`)
 			if json.Unmarshal(diagnostic, &d) == nil && validOutcome(d.Status) && d.LatencyMS >= 0 && d.HTTP >= 0 && d.HTTP <= 999 && !d.ObservedAt.IsZero() {
 				last = &d
 			}
+			// Keep serving separate from the human-readable detail translated
+			// by Backend. Stale and legacy observations cannot establish live.
+			var serving string
+			if c.BaseURL == sybilBase {
+				serving = "unknown"
+				if status != "stale" {
+					switch detail {
+					case "sybil_live":
+						serving = "live"
+					case "sybil_sleeping":
+						serving = "sleeping"
+					case "sybil_coming_soon":
+						serving = "coming_soon"
+					}
+				}
+			}
 			items = append(items, ModelMatrixItem{Tier: c.Tier, TierRevision: c.TierRevision, Diagnostic: last,
 				ConnectionID: c.ID, Model: c.Model, Harnesses: c.Harnesses, Enabled: c.Enabled,
-				Status: status, Detail: detail, ObservedAt: at,
+				Status: status, Serving: serving, Detail: detail, ObservedAt: at,
 			})
 		}
 		if item, ok := inferenceStatus(now, c, harness, outcome, atNS, delay, target); ok {

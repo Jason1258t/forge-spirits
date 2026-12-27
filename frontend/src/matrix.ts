@@ -21,10 +21,11 @@ function isLimit(reason: Inference['reason']) {
 }
 
 export function catalogLabel(row: ModelEntry) {
-  if (row.status === 'listed' && row.detail === 'sybil_live') return 'В сети (live)'
-  if (row.status === 'unavailable' && row.detail === 'sybil_sleeping') return 'Спит'
-  if (row.status === 'unavailable' && row.detail === 'sybil_coming_soon') return 'Скоро появится'
-  if (row.status === 'unknown' && row.detail === 'sybil_unknown') return 'Нет отметки live'
+  if (row.status === 'listed' && row.serving === 'live') return 'В сети (live)'
+  if (row.status === 'unavailable' && row.serving === 'sleeping') return 'Спит'
+  if (row.status === 'unavailable' && row.serving === 'coming_soon') return 'Скоро появится'
+  if ((row.status === 'unknown' || row.status === 'listed') && row.serving === 'unknown')
+    return 'Нет отметки live'
   return catalogStates[row.status][0]
 }
 
@@ -137,6 +138,8 @@ export function modelEntries(page: { items: ModelEntry[] }) {
         typeof item.enabled === 'boolean' &&
         typeof item.status === 'string' &&
         Object.hasOwn(catalogStates, item.status) &&
+        (item.serving === undefined ||
+          ['live', 'sleeping', 'coming_soon', 'unknown'].includes(item.serving)) &&
         text(item.detail) &&
         Array.from(item.detail).length <= 256 &&
         timestamp(item.observedAt) &&
@@ -211,7 +214,10 @@ export function availability(view: View) {
   const { row, calls, priority } = view
   if (priority === 3) return 7
   if (priority === 2) return 6
-  if (row.status === 'unavailable' || (row.detail.startsWith('sybil_') && row.status !== 'listed'))
+  if (
+    row.status === 'unavailable' ||
+    (row.serving !== undefined && (row.status !== 'listed' || row.serving !== 'live'))
+  )
     return 5
   const recent = row.diagnostic
   let status = recent?.status

@@ -172,6 +172,9 @@ assert set(matrix) == {"get"} and matrix["get"]["operationId"] == "getModelMatri
 item = example["ModelMatrix"]["items"][0].copy()
 observations = item.pop("inference")
 check(model("ModelMatrixItem"), item)
+for serving in ("live", "sleeping", "coming_soon", "unknown"):
+    check(model("ModelMatrixItem"), {**item, "serving": serving})
+check(model("ModelMatrixItem"), {**item, "serving": "provider-private"}, False)
 observation = observations[0]
 distribution = {"samples": 1, "median": 8.5, "p95": None, "lastAt": observation["observedAt"]}
 speed = {"calls": 2, "successes": 1, "tokensPerSecond": distribution}

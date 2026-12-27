@@ -136,6 +136,24 @@ test('matrix · read-only observations, explicit revision-bound test, compatibil
   expect(checks).toBe(1)
 })
 
+test('matrix · serving is independent of localized explanations', async ({ page }) => {
+  const items: ModelEntry[] = [
+    { ...entry, observedAt: time, status: 'listed', serving: 'live', detail: 'Модель в сети.' },
+    {
+      ...entry,
+      connectionId: 'other',
+      observedAt: time,
+      status: 'unavailable',
+      serving: 'sleeping',
+      detail: 'Модель спит.',
+    },
+  ]
+  await page.route('**/api/v1/model-matrix', (r) => r.fulfill({ json: { items } }))
+  await open(page)
+  await expect(table(page)).toContainText('В сети (live)')
+  await expect(table(page)).toContainText('Спит')
+})
+
 test('matrix · module absence, invalid data, empty result and permission denial are distinct', async ({
   page,
 }) => {

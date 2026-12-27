@@ -36,6 +36,7 @@ test('model matrix · require complete entries and valid timestamps without infe
     { connectionId: '../wrong' },
     { model: 'bad model' },
     { detail: '' },
+    { serving: 'unverified' },
   ]) {
     expect(() => modelEntries({ items: [{ ...row, ...bad } as ModelEntry] })).toThrow()
   }
@@ -192,10 +193,12 @@ test('speed orders medians by unit, keeps unknowns last and never pools CLI samp
 })
 
 test('Sybil serving and provider refusals are separate observations', () => {
-  expect(catalogLabel({ ...row, detail: 'sybil_live' })).toContain('live')
-  expect(catalogLabel({ ...row, status: 'unavailable', detail: 'sybil_sleeping' })).toBe('Спит')
-  expect(catalogLabel({ ...row, status: 'stale', detail: 'sybil_live' })).toBe('Данные устарели')
-  const stale: ModelEntry = { ...row, status: 'stale', detail: 'sybil_live', inference: [success] }
+  expect(catalogLabel({ ...row, serving: 'live' })).toContain('live')
+  expect(catalogLabel({ ...row, status: 'unavailable', serving: 'sleeping' })).toBe('Спит')
+  expect(catalogLabel({ ...row, status: 'unavailable', serving: 'coming_soon' })).toBe('Скоро появится')
+  expect(catalogLabel({ ...row, status: 'unknown', serving: 'unknown' })).toBe('Нет отметки live')
+  expect(catalogLabel({ ...row, status: 'stale', serving: 'unknown' })).toBe('Данные устарели')
+  const stale: ModelEntry = { ...row, status: 'stale', serving: 'unknown', inference: [success] }
   expect(availability(routeView(stale, 'opencode', Date.now()))).toBe(5)
   for (const reason of ['wake_limit', 'free_capacity_full'] as const) {
     const call = { ...success, status: 'error' as const, reason, retryAfter: '2026-03-02T01:05:06Z' }

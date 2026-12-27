@@ -628,6 +628,11 @@ export interface components {
             enabled: boolean;
             /** @enum {string} */
             status: "listed" | "unavailable" | "unknown" | "stale" | "disabled";
+            /**
+             * @description Sybil serving state. Stale or missing observations are unknown. Live does not guarantee capacity.
+             * @enum {string}
+             */
+            serving?: "live" | "sleeping" | "coming_soon" | "unknown";
             /** @description Operator-facing explanation from a fixed set of messages. */
             detail: string;
             /** Format: date-time */

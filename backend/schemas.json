@@ -416,6 +416,16 @@
               "disabled"
             ]
           },
+          "serving": {
+            "type": "string",
+            "description": "Sybil serving state. Stale or missing observations are unknown. Live does not guarantee capacity.",
+            "enum": [
+              "live",
+              "sleeping",
+              "coming_soon",
+              "unknown"
+            ]
+          },
           "detail": {
             "type": "string",
             "description": "Operator-facing explanation from a fixed set of messages.",

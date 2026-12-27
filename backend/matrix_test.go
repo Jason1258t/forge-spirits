@@ -3,6 +3,7 @@ package backend
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -164,6 +165,54 @@ func TestModelMatrixAPI(t *testing.T) {
 	must(t, err)
 	if code != 200 || !reflect.DeepEqual(view["items"], []any{a}) || requests.Load() != 3 {
 		t.Fatal(code, view, requests.Load())
+	}
+}
+
+func TestSybilMatrixHTTP(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	lib, err := OpenConnections(path)
+	must(t, err)
+	defer lib.Close()
+	cfg := baseConfig(t)
+	cfg.Modules.Library = lib
+	cfg.Allow = func(actor string, a Access) bool {
+		return actor == "owner" && a.Operation == "listConnections"
+	}
+	d := demo.NewTasks()
+	app, err := New(cfg, d, d)
+	must(t, err)
+	defer app.Close()
+	p := panel(t, app)
+	c, err := lib.Change(t.Context(), "owner", "add", "hub", gateway.Fields{
+		Name: "Hub", Format: gateway.Chat, Model: "tiny", Enabled: true,
+		BaseURL: "https://api.hub.sybil.com/v1", KeyRef: "env:TEST_HUB",
+	}, false)
+	must(t, err)
+	// Seed only the catalog receipt. Exercise the real read path, including
+	// translation, authorization, schema validation and HTTP serialization.
+	db, err := sql.Open("sqlite", path)
+	must(t, err)
+	defer db.Close()
+	for _, tc := range []struct {
+		code, status, serving, message string
+	}{
+		{"sybil_live", "listed", "live", "в сети"},
+		{"sybil_sleeping", "unavailable", "sleeping", "спит"},
+		{"sybil_coming_soon", "unavailable", "coming_soon", "скоро"},
+		{"sybil_unknown", "unknown", "unknown", "нет отметки"},
+		{"sybil_live", "stale", "unknown", "минут"},
+	} {
+		at := time.Now().Unix()
+		if tc.status == "stale" {
+			at -= 65
+		}
+		_, err = db.Exec("INSERT OR REPLACE INTO fs_health(id,revision,observed,result) VALUES(?,?,?,?)",
+			c.ID, c.Revision, at, encode(gateway.Probe{OK: tc.code == "sybil_live", Detail: tc.code}))
+		must(t, err)
+		row := p.get("/model-matrix", "ModelMatrix")["items"].([]any)[0].(object)
+		if row["status"] != tc.status || row["serving"] != tc.serving || !bytes.Contains([]byte(field(row, "detail")), []byte(tc.message)) {
+			t.Errorf("%s: %v", tc.code, row)
+		}
 	}
 }
 
