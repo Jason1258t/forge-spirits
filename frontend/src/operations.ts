@@ -29,6 +29,7 @@ export function operationsSnapshot(data: Operations): Operations {
         text(r.id) &&
         text(r.harness) &&
         strings(r.connections) &&
+        (r.gateways === undefined || strings(r.gateways)) &&
         typeof r.fallbackOnLimit === 'boolean',
     ) ||
     !collection(data.policies, (p) => text(p.kind) && strings(p.targets))

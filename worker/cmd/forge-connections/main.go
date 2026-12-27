@@ -35,6 +35,8 @@ func run() error {
 	var route gateway.Route
 	flag.BoolVar(&route.Delegate, "delegate", false, "allow tiered OpenCode steps within one gateway")
 	flag.StringVar(&route.Harness, "harness", "", "route CLI")
+	pools := flag.String("gateways", "", "ordered gateway IDs separated by commas")
+	flag.StringVar(&route.MinTier, "min-tier", "", "minimum lead tier S, A, B or C")
 	ids := flag.String("connections", "", "ordered connection IDs separated by commas")
 	flag.BoolVar(&route.FallbackOnLimit, "fallback-on-limit", false, "allow compatible fallback on initial HTTP 429")
 	flag.Int64Var(&route.MaxCalls, "max-calls", 20, "maximum upstream POST requests per session")
@@ -86,7 +88,13 @@ func run() error {
 		}
 		route.ID = *id
 		route.Revision = f.Revision
-		route.Connections = strings.Split(*ids, ",")
+		route.Connections = []string{}
+		if *ids != "" {
+			route.Connections = strings.Split(*ids, ",")
+		}
+		if *pools != "" {
+			route.Gateways = strings.Split(*pools, ",")
+		}
 		route.TimeoutSeconds = int(*timeout / time.Second)
 		if *key == "" {
 			*key = rand.Text()

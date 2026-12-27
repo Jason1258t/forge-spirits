@@ -21,6 +21,8 @@ var (
 // Route is operator-owned. The connection editor cannot grant a route access
 // to a different endpoint, model or credential by editing a referenced ID.
 type Route struct {
+	Gateways        []string `json:"gateways,omitempty"`
+	MinTier         string   `json:"minTier,omitempty"`
 	Delegate        bool     `json:"delegate,omitempty"`
 	ID              string   `json:"id"`
 	Harness         string   `json:"harness"`
@@ -32,8 +34,19 @@ type Route struct {
 }
 
 func (r Route) valid() bool {
-	if r.Delegate && r.Harness != "opencode" || !idRE.MatchString(r.ID) || r.Revision < 0 || len(r.Connections) == 0 || len(r.Connections) > 16 || r.FallbackOnLimit && len(r.Connections) < 2 || r.MaxCalls < 1 || r.MaxCalls > 10000 || r.TimeoutSeconds < 1 || r.TimeoutSeconds > 86400 {
+	if r.Delegate && r.Harness != "opencode" || !idRE.MatchString(r.ID) || r.Revision < 0 || len(r.Connections)+len(r.Gateways) == 0 || len(r.Connections) > 16 || r.FallbackOnLimit && len(r.Connections) < 2 || r.MaxCalls < 1 || r.MaxCalls > 10000 || r.TimeoutSeconds < 1 || r.TimeoutSeconds > 86400 {
 		return false
+	}
+	if r.MinTier != "" && !slices.Contains(tiers, r.MinTier) {
+		return false
+	}
+	if len(r.Gateways) > 0 && (r.MinTier == "" || r.Connections == nil || len(r.Connections) != 0 || len(r.Gateways) > 16 || r.Delegate) {
+		return false
+	}
+	for i, id := range r.Gateways {
+		if !idRE.MatchString(id) || slices.Contains(r.Gateways[:i], id) {
+			return false
+		}
 	}
 	for i, id := range r.Connections {
 		if !idRE.MatchString(id) || slices.Contains(r.Connections[:i], id) {
@@ -67,6 +80,10 @@ func (l *Library) Routes(ctx context.Context) ([]Route, error) {
 func (r Route) targets(ctx context.Context, tx *sql.Tx, l *Library) ([]Connection, []byte, error) {
 	out := make([]Connection, 0, len(r.Connections))
 	h := sha256.New()
+	if len(r.Gateways) > 0 {
+		pool, e := r.poolTargets(ctx, tx, l, h)
+		return pool, h.Sum(nil), e
+	}
 	for _, id := range r.Connections {
 		c, e := l.getConnection(ctx, tx, id)
 		if e != nil {
@@ -246,15 +263,27 @@ func (l *Library) resolveRoute(ctx context.Context, id string, all bool) (Route,
 	}
 	var plan []Connection
 	for _, c := range targets {
+		if !matchesTier(c.Tier, r.MinTier) {
+			continue
+		}
 		ok, e := eligible(ctx, tx, c, r.Harness, policy)
 		if e != nil {
 			return Route{}, nil, e
 		}
 		if ok {
 			plan = append(plan, c)
-			if !all && !r.FallbackOnLimit {
+			if len(r.Gateways) == 0 && !all && !r.FallbackOnLimit {
 				break
 			}
+		}
+	}
+	if len(r.Gateways) > 0 {
+		plan, e = r.ranked(ctx, tx, plan)
+		if e != nil {
+			return Route{}, nil, e
+		}
+		if !all && len(plan) > 1 {
+			plan = plan[:1]
 		}
 	}
 	if len(plan) == 0 {

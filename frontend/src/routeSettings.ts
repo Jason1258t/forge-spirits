@@ -11,6 +11,17 @@ export const validLimit = (n: number, max: number) => Number.isInteger(n) && n >
 // independent: the gateway checks eligibility again when resolving a launch.
 export function chainError(fields: RouteFields, library: Connection[]) {
   const { connections, harness, fallbackOnLimit } = fields
+  if (fields.gateways) {
+    if (!fields.gateways.length || fields.gateways.length > limits.connections)
+      return 'Выберите от 1 до 16 шлюзов.'
+    for (const id of fields.gateways) {
+      const models = library.filter((c) => c.gatewayId === id)
+      if (!models.length) return 'Шлюз ' + id + ' отсутствует или пуст.'
+      if (!models.some((c) => c.harnesses.includes(harness)))
+        return models[0].name + ' не поддерживает ' + harnessName(harness) + '.'
+    }
+    return
+  }
   const targets = connections.map((id) => library.find((c) => c.id === id))
   for (const [i, target] of targets.entries()) {
     if (!target) return 'Нет подключения ' + connections[i] + '. Уберите его из цепочки.'
@@ -32,12 +43,22 @@ export function chainError(fields: RouteFields, library: Connection[]) {
 }
 
 export function routeFields(value: RouteFields): RouteFields {
-  const { harness, connections, fallbackOnLimit, maxCalls, timeoutSeconds } = value
+  const { harness, connections, fallbackOnLimit, maxCalls, timeoutSeconds, gateways, minTier } = value
   if (
     typeof harness !== 'string' ||
     !Object.hasOwn(harnessNames, harness) ||
     !Array.isArray(connections) ||
-    !validLimit(connections.length, limits.connections) ||
+    (minTier !== undefined && !['S', 'A', 'B', 'C'].includes(minTier)) ||
+    (gateways === undefined
+      ? !validLimit(connections.length, limits.connections)
+      : !Array.isArray(gateways) ||
+        !validLimit(gateways.length, limits.connections) ||
+        !gateways.every((id) => typeof id === 'string' && routeId.test(id)) ||
+        new Set(gateways).size !== gateways.length ||
+        !!connections.length ||
+        !minTier ||
+        fallbackOnLimit ||
+        value.delegate) ||
     !connections.every((id) => typeof id === 'string' && routeId.test(id)) ||
     new Set(connections).size !== connections.length ||
     (value.delegate !== undefined && typeof value.delegate !== 'boolean') ||
@@ -53,6 +74,8 @@ export function routeFields(value: RouteFields): RouteFields {
     fallbackOnLimit,
     maxCalls,
     timeoutSeconds,
+    ...(gateways ? { gateways } : {}),
+    ...(minTier ? { minTier } : {}),
     ...(value.delegate ? { delegate: true } : {}),
   }
 }

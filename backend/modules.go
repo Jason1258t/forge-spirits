@@ -131,7 +131,17 @@ func (q *request) modules() (any, error) {
 		} else if q.Operation == "syncGateway" {
 			rev = int64(q.body["revision"].(float64))
 		}
-		out, err = m.Library.ChangeGateway(q, q.actor, q.key, q.Connection, rev, input, q.Operation == "deleteGateway")
+		del := q.Operation == "deleteGateway"
+		out, err = m.Library.ChangeGatewayAuthorized(q, q.actor, q.key, q.Connection, rev, input, del, func(id string) error {
+			op := "saveRoute"
+			if del {
+				op = "deleteRoute"
+			}
+			if !q.allowed(Access{Operation: op, Route: id}) {
+				return denied
+			}
+			return nil
+		})
 	case "listRoutes":
 		items, e := m.Library.Routes(q)
 		if e != nil {

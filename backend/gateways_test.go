@@ -83,6 +83,10 @@ func TestSubscriptionPanel(t *testing.T) {
 			t.Error("secret in response")
 		}
 	}
+	routes := p.get("/routes", "RoutePage")["items"].([]any)
+	if len(routes) != 1 || routes[0].(object)["id"] != "nvidia" || routes[0].(object)["minTier"] != "A" {
+		t.Fatal(routes)
+	}
 	var b string
 	for _, item := range p.get("/connections", "ConnectionPage")["items"].([]any) {
 		x := item.(object)
@@ -141,6 +145,9 @@ func TestSubscriptionPanel(t *testing.T) {
 		}
 	}
 	p.do("DELETE", path, "remove", `"4"`, nil, 200, "GatewayResult")
+	if len(p.get("/routes", "RoutePage")["items"].([]any)) != 0 {
+		t.Fatal("orphan route")
+	}
 	if len(p.get("/gateways", "GatewayPage")["items"].([]any)) != 0 {
 		t.Fatal("gateway not deleted")
 	}

@@ -46,7 +46,7 @@ function useGatewayChange(fn: () => Promise<S['GatewayResult']>, done: (message:
       done(gateway ? gateway.name + ' · Моделей в каталоге — ' + gateway.count : messages.deleted),
     onSettled: async () => {
       await Promise.all(
-        ['connections', 'gateways', 'model-matrix'].map((key) =>
+        ['connections', 'gateways', 'model-matrix', 'routes', 'operations'].map((key) =>
           qc.invalidateQueries({ queryKey: [key] }),
         ),
       )

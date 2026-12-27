@@ -182,6 +182,12 @@ func (l *Library) discover(ctx context.Context, g Gateway, key string) (map[stri
 // ChangeGateway uses nil input for a refresh. Only the authenticated catalog
 // can supply model IDs. A failed edit leaves the previous binding untouched.
 func (l *Library) ChangeGateway(ctx context.Context, actor, key, id string, rev int64, in *GatewayInput, del bool) (GatewayResult, error) {
+	return l.ChangeGatewayAuthorized(ctx, actor, key, id, rev, in, del, func(string) error { return nil })
+}
+
+// ChangeGatewayAuthorized checks permission for the exact implicit route ID
+// before reserving an operation or contacting the provider.
+func (l *Library) ChangeGatewayAuthorized(ctx context.Context, actor, key, id string, rev int64, in *GatewayInput, del bool, authorize func(string) error) (GatewayResult, error) {
 	var result GatewayResult
 	if !idRE.MatchString(id) || actor == "" || key == "" || len(key) > 160 || rev < 0 || rev == 0 && (del || in == nil) {
 		return result, ErrInvalid
@@ -249,6 +255,21 @@ func (l *Library) ChangeGateway(ctx context.Context, actor, key, id string, rev 
 			return result, ErrConflict
 		}
 	}
+	var automatic string
+	if rev == 0 || del {
+		automatic, err = defaultRouteID(ctx, reserve, g, del)
+		if err != nil {
+			return result, err
+		}
+		if automatic != "" {
+			if authorize == nil {
+				return result, ErrInvalid
+			}
+			if err = authorize(automatic); err != nil {
+				return result, err
+			}
+		}
+	}
 	if _, err = reserve.ExecContext(ctx, "INSERT INTO fs_changes VALUES(?,?,?,x'')", actor, key, hash); err != nil {
 		return result, err
 	}
@@ -289,10 +310,18 @@ func (l *Library) ChangeGateway(ctx context.Context, actor, key, id string, rev 
 			return result, err
 		}
 		if del {
+			// Retire untouched, automatically created single-provider routes only.
+			if _, err = tx.ExecContext(ctx, `UPDATE fs_routes SET revision=revision+1,data=NULL,pins=NULL
+     WHERE revision=1 AND id=?`, automatic); err != nil {
+				return GatewayResult{}, err
+			}
 			_, err = tx.ExecContext(ctx, "UPDATE fs_gateways SET binding=id,data=x'' WHERE id=?", id)
 		} else {
 			raw, _ := json.Marshal(g)
 			_, err = tx.ExecContext(ctx, "INSERT INTO fs_gateways VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,binding=excluded.binding", id, g.binding(), raw)
+			if err == nil && rev == 0 {
+				err = l.defaultRoute(ctx, tx, g, automatic)
+			}
 			result.Gateway = &g
 		}
 		if err != nil {

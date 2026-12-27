@@ -117,9 +117,15 @@ export function ModelMatrix() {
   const [collapsed, collapse] = useState<string[]>([])
   const pools = providerNames([...byId.values()])
   const [gateway, selectGateway] = useState('')
+  const [routeId, selectRoute] = useState('')
+  const routes = useQuery({ queryKey: ['routes'], queryFn: api.routes, enabled: pools.size > 0 })
+  const scope = routes.data?.find((r) => r.id === routeId)
   const matched = rows
     .filter(
       (row) =>
+        (!routeId ||
+          (scope?.gateways?.includes(byId.get(row.connectionId)?.gatewayId ?? '') ??
+            scope?.connections.includes(row.connectionId))) &&
         (!tier || (row.tier ?? 'none') === tier) &&
         (!gateway || byId.get(row.connectionId)?.gatewayId === gateway) &&
         (!cli || row.harnesses.includes(cli)) &&
@@ -149,6 +155,7 @@ export function ModelMatrix() {
   function refresh() {
     void matrix.refetch()
     void library.refetch()
+    if (pools.size) void routes.refetch()
   }
   return (
     <>
@@ -202,6 +209,25 @@ export function ModelMatrix() {
               </option>
             ))}
             <option value="none">Без тира</option>
+          </Select>
+        )}
+        {!!routes.data?.length && (
+          <Select
+            label="Маршрут матрицы"
+            value={routeId}
+            onChange={(id) => {
+              selectRoute(id)
+              selectGateway('')
+              collapse([])
+            }}
+            content={scope?.id ?? 'Все маршруты'}
+          >
+            <option value="">Все маршруты</option>
+            {routes.data.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.id}
+              </option>
+            ))}
           </Select>
         )}
         <HarnessSelect value={cli} change={choose} options={harnesses} />
@@ -277,6 +303,7 @@ export function ModelMatrix() {
                 search('')
                 choose('')
                 selectGateway('')
+                selectRoute('')
                 filter('')
                 setOutcome('')
                 selectTier('')

@@ -201,7 +201,7 @@ function Summary({ data }: { data: Operations }) {
   )
   const modules = data.modules.filter((v) => match(v.id, v.version, v.state, moduleLabel(v.state)))
   const routes = data.routes.filter((v) =>
-    match(v.id, v.harness, harnessName(v.harness), ...v.connections),
+    match(v.id, v.harness, harnessName(v.harness), ...v.connections, ...(v.gateways ?? [])),
   )
   const policies = data.policies.filter((v) => match(v.kind, policyLabel(v.kind), ...v.targets))
   const empty = !orders.length && !modules.length && !routes.length && !policies.length
@@ -243,13 +243,14 @@ function Summary({ data }: { data: Operations }) {
                     </div>
                     <ol aria-label={'Маршрут ' + route.id} className={o.path}>
                       <li>{harnessName(route.harness)}</li>
-                      {route.connections.map((id, i) => (
+                      {(route.gateways ?? route.connections).map((id, i) => (
                         <li key={i}>
                           <ArrowRight size={14} />
                           <code>{id}</code>
                         </li>
                       ))}
-                      {!route.connections.length && <li>Нет подключений</li>}
+                      {route.minTier && <li>Тир {route.minTier}+</li>}
+                      {!route.gateways && !route.connections.length && <li>Нет подключений</li>}
                     </ol>
                   </div>
                 ))}

@@ -27,7 +27,7 @@ function Chain({
   library: Connection[]
   change?: (ids: string[]) => void
 }) {
-  const ids = fields.connections
+  const ids = fields.gateways ?? fields.connections
   function move(i: number, step: number) {
     const next = ids.slice()
     const [item] = next.splice(i, 1)
@@ -37,13 +37,18 @@ function Chain({
   return (
     <ol className={c.chain} aria-label="Приоритет подключений">
       {ids.map((id, i) => {
-        const item = library.find((x) => x.id === id)
+        const item = library.find((x) => (fields.gateways ? x.gatewayId === id : x.id === id))
+        const pool = fields.gateways ? library.filter((x) => x.gatewayId === id) : []
         return (
           <li key={id}>
             <span>{i + 1}</span>
             <div>
               <strong>{item?.name ?? id}</strong>
-              {item ? (
+              {item && fields.gateways ? (
+                <small>
+                  {pool.length} моделей · включено {pool.filter((c) => c.enabled).length}
+                </small>
+              ) : item ? (
                 <>
                   <small>
                     {item.gatewayId ? tierLabel(item.tier) : id} · {item.model} · {formats[item.format]}
@@ -102,6 +107,12 @@ function Summary({ item, library }: { item: Route; library: Connection[] }) {
         {harnessName(item.harness)}
         {primary?.gatewayId && ' · ' + primary.name}
       </dd>
+      {item.minTier && (
+        <>
+          <dt>Ведущий</dt>
+          <dd>{item.minTier} или выше</dd>
+        </>
+      )}
       {item.delegate && (
         <>
           <dt>Шаги</dt>
@@ -112,8 +123,17 @@ function Summary({ item, library }: { item: Route; library: Connection[] }) {
       <dd>
         {item.maxCalls} POST · {item.timeoutSeconds} с
       </dd>
-      <dt>Резерв при 429</dt>
-      <dd>{item.fallbackOnLimit ? 'Разрешён' : 'Запрещён'}</dd>
+      {item.gateways ? (
+        <>
+          <dt>Выбор</dt>
+          <dd>До запуска, по порядку шлюзов</dd>
+        </>
+      ) : (
+        <>
+          <dt>Резерв при 429</dt>
+          <dd>{item.fallbackOnLimit ? 'Разрешён' : 'Запрещён'}</dd>
+        </>
+      )}
     </dl>
   )
 }
@@ -131,7 +151,13 @@ function RouteEditor({
 }) {
   const [id, identify] = useState(base?.id ?? '')
   const [revision, setRevision] = useState(base?.revision ?? 0)
-  const [fields, set] = useState<RouteFields>(base ?? initial)
+  const [fields, set] = useState<RouteFields>(
+    () =>
+      base ??
+      (providerNames(library).size
+        ? { ...initial, gateways: [], minTier: 'A', timeoutSeconds: 900 }
+        : initial),
+  )
   const { harness, connections, fallbackOnLimit, maxCalls, timeoutSeconds } = fields
   const qc = useQueryClient()
   const save = useMutation({ mutationFn: () => api.saveRoute(id, fields, revision), onSuccess: done })
@@ -159,7 +185,7 @@ function RouteEditor({
   const valid =
     validId &&
     !conflict &&
-    !!connections.length &&
+    !!(fields.gateways ?? connections).length &&
     !error &&
     validLimit(maxCalls, limits.calls) &&
     validLimit(timeoutSeconds, limits.seconds)
@@ -236,104 +262,183 @@ function RouteEditor({
               Начните ID с латинской буквы или цифры. Допустимы точка, дефис и подчёркивание.
             </small>
           )}
-          {pools.size > 0 && (
-            <label>
-              Шлюз исполнителя
-              <select
-                value={gateway}
-                onChange={(e) => {
-                  selectGateway(e.target.value)
-                  search('')
-                  set({ ...fields, connections: [], fallbackOnLimit: false, delegate: false })
-                }}
-              >
-                {[...pools].map(([key, name]) => (
-                  <option key={key} value={key}>
-                    {name}
-                  </option>
-                ))}
-                {library.some((c) => !c.gatewayId) && <option value="">Ручные подключения</option>}
-              </select>
-            </label>
+          {(pools.size > 0 || fields.gateways) && (
+            <div className={c.pair}>
+              <label>
+                Выбор моделей
+                <select
+                  value={fields.gateways ? 'pool' : 'fixed'}
+                  onChange={(e) =>
+                    set({
+                      ...fields,
+                      connections: [],
+                      gateways: e.target.value === 'pool' ? [] : undefined,
+                      minTier: e.target.value === 'pool' ? 'A' : undefined,
+                      fallbackOnLimit: false,
+                      delegate: false,
+                    })
+                  }
+                >
+                  <option value="pool">По шлюзам</option>
+                  <option value="fixed">Задать цепочку</option>
+                </select>
+              </label>
+              <label>
+                Минимальный тир ведущего
+                <select
+                  value={fields.minTier ?? ''}
+                  onChange={(e) =>
+                    set({ ...fields, minTier: (e.target.value || undefined) as RouteFields['minTier'] })
+                  }
+                >
+                  {!fields.gateways && <option value="">По цепочке</option>}
+                  {['S', 'A', 'B', 'C'].map((t) => (
+                    <option key={t} value={t}>
+                      {tierLabel(t as RouteFields['minTier'])}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           )}
-          {(fields.delegate ||
-            (gateway &&
-              harness === 'opencode' &&
-              library.some((x) => x.gatewayId === gateway && x.format === 'openai-chat'))) && (
+          {fields.gateways ? (
             <>
+              <label>
+                Добавить шлюз
+                <select
+                  value=""
+                  disabled={fields.gateways.length >= limits.connections}
+                  onChange={(e) => set({ ...fields, gateways: [...fields.gateways!, e.target.value] })}
+                >
+                  <option value="" disabled>
+                    Выберите шлюз
+                  </option>
+                  {[...pools]
+                    .filter(([key]) => !fields.gateways!.includes(key))
+                    .map(([key, name]) => (
+                      <option key={key} value={key}>
+                        {name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <small>
+                До запуска проверяем шлюзы сверху вниз. Берём модель с подтверждённым ответом нужного
+                тира или ближайшего более сильного. На всю сессию выбирается один шлюз.
+              </small>
+              <Chain
+                fields={fields}
+                library={library}
+                change={(gateways) => set({ ...fields, gateways })}
+              />
+            </>
+          ) : (
+            <>
+              {pools.size > 0 && (
+                <label>
+                  Шлюз исполнителя
+                  <select
+                    value={gateway}
+                    onChange={(e) => {
+                      selectGateway(e.target.value)
+                      search('')
+                      set({ ...fields, connections: [], fallbackOnLimit: false, delegate: false })
+                    }}
+                  >
+                    {[...pools].map(([key, name]) => (
+                      <option key={key} value={key}>
+                        {name}
+                      </option>
+                    ))}
+                    {library.some((c) => !c.gatewayId) && <option value="">Ручные подключения</option>}
+                  </select>
+                </label>
+              )}
+              {(fields.delegate ||
+                (gateway &&
+                  harness === 'opencode' &&
+                  library.some((x) => x.gatewayId === gateway && x.format === 'openai-chat'))) && (
+                <>
+                  <label className={c.check}>
+                    <input
+                      type="checkbox"
+                      checked={!!fields.delegate}
+                      onChange={(e) => set({ ...fields, delegate: e.target.checked })}
+                    />
+                    Делегировать шаги по тирам
+                  </label>
+                  {fields.delegate && (
+                    <small>
+                      Цепочка задаёт ведущего (S или A). Для шагов разрешены включённые модели этого
+                      шлюза с подтверждённым ответом. При отсутствии точного тира выбирается ближайший
+                      более сильный. Лимит вызовов общий.
+                    </small>
+                  )}
+                </>
+              )}
+              {library.length > 12 && (
+                <label>
+                  Поиск по шлюзу и модели
+                  <input type="search" value={query} onChange={(event) => search(event.target.value)} />
+                </label>
+              )}
+              <label>
+                Добавить в цепочку
+                <select
+                  value=""
+                  disabled={connections.length >= limits.connections || !available.some(compatible)}
+                  onChange={(e) => set({ ...fields, connections: [...connections, e.target.value] })}
+                >
+                  <option value="" disabled>
+                    {connections.length >= limits.connections
+                      ? 'Достигнут лимит'
+                      : available.some(compatible)
+                        ? 'Выберите подключение'
+                        : 'Нет доступных вариантов'}
+                  </option>
+                  {available.map((x) => (
+                    <option key={x.id} value={x.id} disabled={!compatible(x)}>
+                      {x.name} · {x.model} · {x.gatewayId ? tierLabel(x.tier) : x.id} ·{' '}
+                      {formats[x.format]}
+                      {!compatible(x) ? ' · Несовместимо' : !x.enabled ? ' · Выключено' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small>
+                {!connections.length && !available.some(compatible)
+                  ? 'Нет совместимых подключений. Выберите другого исполнителя или добавьте подключение в библиотеку.'
+                  : 'До 16 подключений. При запуске шлюз выбирает первое доступное сверху вниз.'}
+              </small>
+              {connections.length > 0 && (
+                <Chain
+                  fields={fields}
+                  library={library}
+                  change={(ids) =>
+                    set({
+                      ...fields,
+                      connections: ids,
+                      fallbackOnLimit: fallbackOnLimit && ids.length >= 2,
+                    })
+                  }
+                />
+              )}
               <label className={c.check}>
                 <input
                   type="checkbox"
-                  checked={!!fields.delegate}
-                  onChange={(e) => set({ ...fields, delegate: e.target.checked })}
+                  checked={fallbackOnLimit}
+                  disabled={!fallbackOnLimit && !!reserveError}
+                  onChange={(e) => set({ ...fields, fallbackOnLimit: e.target.checked })}
                 />
-                Делегировать шаги по тирам
+                Резерв при HTTP 429
               </label>
-              {fields.delegate && (
-                <small>
-                  Цепочка задаёт ведущего (S или A). Для шагов разрешены включённые модели этого шлюза с
-                  подтверждённым ответом. При отсутствии точного тира выбирается ближайший более сильный.
-                  Лимит вызовов общий.
-                </small>
-              )}
+              <small>
+                {!fallbackOnLimit && reserveError && !error
+                  ? reserveError
+                  : 'Переход к следующему подключению разрешается только при HTTP 429 на первый запрос без продолжения сессии и результатов инструментов.'}
+              </small>
             </>
           )}
-          {library.length > 12 && (
-            <label>
-              Поиск по шлюзу и модели
-              <input type="search" value={query} onChange={(event) => search(event.target.value)} />
-            </label>
-          )}
-          <label>
-            Добавить в цепочку
-            <select
-              value=""
-              disabled={connections.length >= limits.connections || !available.some(compatible)}
-              onChange={(e) => set({ ...fields, connections: [...connections, e.target.value] })}
-            >
-              <option value="" disabled>
-                {connections.length >= limits.connections
-                  ? 'Достигнут лимит'
-                  : available.some(compatible)
-                    ? 'Выберите подключение'
-                    : 'Нет доступных вариантов'}
-              </option>
-              {available.map((x) => (
-                <option key={x.id} value={x.id} disabled={!compatible(x)}>
-                  {x.name} · {x.model} · {x.gatewayId ? tierLabel(x.tier) : x.id} · {formats[x.format]}
-                  {!compatible(x) ? ' · Несовместимо' : !x.enabled ? ' · Выключено' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <small>
-            {!connections.length && !available.some(compatible)
-              ? 'Нет совместимых подключений. Выберите другого исполнителя или добавьте подключение в библиотеку.'
-              : 'До 16 подключений. При запуске шлюз выбирает первое доступное сверху вниз.'}
-          </small>
-          {connections.length > 0 && (
-            <Chain
-              fields={fields}
-              library={library}
-              change={(ids) =>
-                set({ ...fields, connections: ids, fallbackOnLimit: fallbackOnLimit && ids.length >= 2 })
-              }
-            />
-          )}
-          <label className={c.check}>
-            <input
-              type="checkbox"
-              checked={fallbackOnLimit}
-              disabled={!fallbackOnLimit && !!reserveError}
-              onChange={(e) => set({ ...fields, fallbackOnLimit: e.target.checked })}
-            />
-            Резерв при HTTP 429
-          </label>
-          <small>
-            {!fallbackOnLimit && reserveError && !error
-              ? reserveError
-              : 'Переход к следующему подключению разрешается только при HTTP 429 на первый запрос без продолжения сессии и результатов инструментов.'}
-          </small>
           {error && (
             <p role="alert" data-color="red">
               {error}
@@ -440,7 +545,14 @@ export function Routes() {
   const connections = library.data ?? []
   const routes = query.data ?? []
   const visible = routes.filter((item) =>
-    [item.id, harnessName(item.harness), ...item.connections]
+    [
+      item.id,
+      harnessName(item.harness),
+      ...item.connections,
+      ...(item.gateways ?? []).map(
+        (id) => id + ' ' + (connections.find((c) => c.gatewayId === id)?.name ?? ''),
+      ),
+    ]
       .join(' ')
       .toLowerCase()
       .includes(text.toLowerCase().trim()),
@@ -450,7 +562,10 @@ export function Routes() {
       <div className={c.heading}>
         <div>
           <h1>Маршруты</h1>
-          <p>Выберите CLI и шлюз исполнителя. Задайте приоритет моделей внутри одной подписки.</p>
+          <p>
+            У каждого нового шлюза есть свой маршрут. Объединяйте шлюзы по приоритету и задавайте
+            минимальный тир ведущего.
+          </p>
         </div>
         <button
           className={s.primary}
@@ -508,8 +623,8 @@ export function Routes() {
       ) : (
         <>
           <p className={c.legend}>
-            Цепочка отражает настройки библиотеки. После изменения модели, формата, адреса или ссылки на
-            ключ проверьте подключения и пересохраните маршрут.
+            Состав шлюза обновляется при синхронизации. После смены адреса, формата или ссылки на ключ
+            проверьте и пересохраните маршрут.
           </p>
           <div className={c.cards}>
             {visible.map((item) => {
