@@ -69,3 +69,23 @@ func TestFeatureLostPublicationReply(t *testing.T) {
 		t.Fatal("did not reconcile exact receipt")
 	}
 }
+
+// The second commit descends from the first but replaces all its content.
+func TestFeatureRejectsOverwrittenMember(t *testing.T) {
+	f, _, repo, _ := chainFixture(t)
+	base := f.profile.Chain.BaseCommit
+	var group []ts.Task
+	for _, id := range []string{"one", "two"} {
+		step := chainCandidate(t, f, base, id)
+		step.accept(t)
+		r, e := step.deliver()
+		must(t, e)
+		p := ts.Implementation{Base: base, Commit: r.Decision.Proof.Commit}
+		base = p.Commit
+		group = append(group, ts.Task{Workspace: &ts.Workspace{Implementation: &p}})
+		_, e = featureArchive(t.Context(), repository(repo), group[len(group)-1:])
+		must(t, e)
+	}
+	_, e := featureArchive(t.Context(), repository(repo), group)
+	want(t, e, ErrConflict)
+}

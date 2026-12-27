@@ -13,6 +13,7 @@ import (
 	"time"
 
 	ts "forge.local/contracts/taskservice/v1"
+	"forge.local/worker/config"
 	"forge.local/worker/delivery"
 	"forge.local/worker/office"
 	"forge.local/worker/tasksqlite"
@@ -365,5 +366,63 @@ func TestFeatureHarness(t *testing.T) {
 		}
 	default:
 		t.Skip("only used as a child process")
+	}
+}
+
+// Both projects use a ref named work. They must not share a reservation.
+func TestFeatureWaitingAllowsIndependentProject(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	dir := newProjectDir(t)
+	path := filepath.Join(t.TempDir(), "worker.yaml")
+	must(t, config.Init(path))
+	cfg, err := config.Load(path)
+	must(t, err)
+	cfg.Worker.MaxContractors = 1
+	db, err := tasksqlite.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	must(t, err)
+	defer db.Close()
+	w, err := Open(ctx, cfg, Ports{Tasks: db})
+	must(t, err)
+	defer w.Close()
+	if w.supervisor.limit != 1 {
+		t.Fatal("one slot required")
+	}
+	write := func(k string) ts.Write { return ts.Write{ActorID: "owner", IdempotencyKey: k} }
+	for i, project := range []string{"alpha", "beta"} {
+		p, _ := makeProject(t, dir, project)
+		_, err = db.RegisterProject(ctx, write("register-"+project), project, p.Repository)
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(dir, project, "READY"), []byte("v1\n"), 0600))
+		v, e := db.CreateWithWorkspace(ctx, write("new-"+project), project, ts.Fields{Title: project})
+		must(t, e)
+		if i == 0 {
+			d := ts.Details{Feature: &ts.Feature{ID: "first", Title: "Alpha", Position: 1, Size: 1, Policy: "together", Branch: "work"}}
+			v, e = db.Amend(ctx, write("amend"), v.Key, v.Revision, ts.Edit{Details: &d})
+			must(t, e)
+		}
+		_, e = db.Enqueue(ctx, write("enqueue-"+project), v.Key, v.Revision)
+		must(t, e)
+		w.provisioner.next = time.Time{}
+		for {
+			must(t, ctx.Err())
+			must(t, w.tick(ctx))
+			if w.Status().Reserved > 1 {
+				t.Fatal("overbooked")
+			}
+			if len(w.durable.Attempts) > i {
+				a := w.durable.Attempts[i]
+				if a.Claim.Key != v.Key || a.Stage == "interrupted" {
+					t.Fatal("wrong attempt", a.Stage)
+				}
+				if a.Stage == "delivering" {
+					break
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if w.durable.Attempts[0].Stage != "delivering" || w.durable.Attempts[1].Git.Result.Reason != "passed" {
+		t.Fatal("expected beta to finish execution while alpha awaits review")
 	}
 }
