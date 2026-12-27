@@ -306,7 +306,7 @@ func (l *Library) ChangeGatewayAuthorized(ctx context.Context, actor, key, id st
 	g.Revision++
 	apply := del || models != nil || in == nil || settingsOnly
 	if apply {
-		if err = l.reconcile(ctx, tx, g, models, in, del, settingsOnly, old.Enabled != g.Enabled); err != nil {
+		if err = l.reconcile(ctx, tx, g, models, in, del, settingsOnly, old.Enabled); err != nil {
 			return result, err
 		}
 		if del {
@@ -346,7 +346,7 @@ func (l *Library) ChangeGatewayAuthorized(ctx context.Context, actor, key, id st
 	return result, nil
 }
 
-func (l *Library) reconcile(ctx context.Context, tx *sql.Tx, g Gateway, models map[string]ModelInfo, in *GatewayInput, del, settingsOnly, toggle bool) error {
+func (l *Library) reconcile(ctx context.Context, tx *sql.Tx, g Gateway, models map[string]ModelInfo, in *GatewayInput, del, settingsOnly, wasEnabled bool) error {
 	items, err := l.list(ctx, tx)
 	if err != nil {
 		return err
@@ -379,6 +379,13 @@ func (l *Library) reconcile(ctx context.Context, tx *sql.Tx, g Gateway, models m
 		if _, ok := existing[c.Model]; ok {
 			return ErrConflict
 		}
+		// Preserve legacy individual exclusions, including adopted manual
+		// records, before a catalog refresh can remove the model.
+		if !del && !c.Enabled && (wasEnabled || c.GatewayID == "") {
+			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO fs_model_exclusions VALUES(?,?)", g.ID, c.Model); err != nil {
+				return err
+			}
+		}
 		existing[c.Model] = c
 		if settingsOnly {
 			if c.Info == nil {
@@ -399,16 +406,37 @@ func (l *Library) reconcile(ctx context.Context, tx *sql.Tx, g Gateway, models m
 	if adopted != len(adopt) {
 		return ErrConflict
 	}
+	if del {
+		_, err = tx.ExecContext(ctx, "DELETE FROM fs_model_exclusions WHERE gateway=?", g.ID)
+		return err
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT model FROM fs_model_exclusions WHERE gateway=?", g.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	excluded := make(map[string]bool)
+	for rows.Next() {
+		var model string
+		if err = rows.Scan(&model); err != nil {
+			return err
+		}
+		excluded[model] = true
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
 	for model, info := range models {
 		c := g.target(l.keyDir, model)
+		c.Enabled = g.Enabled && !excluded[model]
 		c.Info = &info
 		if prev, exists := existing[model]; exists {
 			c.ID, c.Revision = prev.ID, prev.Revision
 			if c.fingerprint() == prev.fingerprint() {
 				c.Tier, c.TierRevision = prev.Tier, prev.TierRevision
-			}
-			if !toggle || len(adopt) > 0 {
-				c.Enabled = prev.Enabled
 			}
 			if c.fingerprint() != prev.fingerprint() || c.Enabled != prev.Enabled {
 				c.Revision++

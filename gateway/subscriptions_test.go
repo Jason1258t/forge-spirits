@@ -235,3 +235,80 @@ func TestSubscriptionConcurrentRefresh(t *testing.T) {
 		t.Fatal(n.Load())
 	}
 }
+
+func TestModelExclusionSurvivesToggleAndCatalogChurn(t *testing.T) {
+	t.Setenv("FS_EGRESS_FILE", "")
+	var hidden atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hidden.Load() {
+			io.WriteString(w, `{"data":[{"id":"other"}]}`)
+			return
+		}
+		io.WriteString(w, `{"data":[{"id":"blocked"},{"id":"other"}]}`)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "subscriptions.db")
+	ctx := t.Context()
+	l, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { l.Close() }()
+	in := GatewayInput{Name: "Pool", Format: Chat, BaseURL: srv.URL + "/v1", APIKey: "fictional", Enabled: true}
+	change := func(rev int64, edit *GatewayInput) {
+		t.Helper()
+		if _, e := l.ChangeGateway(ctx, "owner", fmt.Sprint("update-", rev), "pool", rev, edit, false); e != nil {
+			t.Fatal(e)
+		}
+	}
+	change(0, &in)
+	in.APIKey = ""
+	check := func(enabled, excluded bool) Connection {
+		t.Helper()
+		items, e := l.List(ctx)
+		if e != nil || len(items) != 2 {
+			t.Fatal(items, e)
+		}
+		var blocked Connection
+		for _, c := range items {
+			want := enabled
+			if c.Model == "blocked" {
+				blocked = c
+				want = enabled && !excluded
+			}
+			if c.Enabled != want {
+				t.Fatalf("model %s: got enabled=%v, want %v", c.Model, c.Enabled, want)
+			}
+		}
+		return blocked
+	}
+	c := check(true, false)
+	c.Enabled = false
+	if _, e := l.Change(ctx, "owner", "exclude", c.ID, c.Fields, false); e != nil {
+		t.Fatal(e)
+	}
+	in.Enabled = false
+	change(1, &in)
+	check(false, true)
+	if err = l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	l, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Enabled = true
+	change(2, &in)
+	check(true, true)
+	hidden.Store(true)
+	change(3, nil)
+	hidden.Store(false)
+	change(4, nil)
+	c = check(true, true)
+	c.Enabled = true
+	if _, err = l.Change(ctx, "owner", "restore", c.ID, c.Fields, false); err != nil {
+		t.Fatal(err)
+	}
+	change(5, nil)
+	check(true, false)
+}

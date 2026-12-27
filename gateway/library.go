@@ -148,6 +148,7 @@ func Open(path string) (*Library, error) {
 	_, e = db.Exec(poolStatsSchema + `create table if not exists fs_connections (id text primary key, revision integer not null, data blob);
  create table if not exists fs_diagnostics(id text primary key, revision integer not null,op text not null,result blob not null);
  create table if not exists fs_gateways (id text primary key, binding text unique not null, data blob not null);
+ create table if not exists fs_model_exclusions (gateway text not null, model text not null, primary key(gateway,model));
  create table if not exists fs_default_routes (gateway text primary key, route text unique);
  create table if not exists fs_routes (id text primary key, revision integer not null, data blob, pins blob);
  create table if not exists fs_changes (actor text, key text, intent text not null,result blob not null, primary key(actor,key));
@@ -269,6 +270,14 @@ func (l *Library) Change(ctx context.Context, actor, key, id string, in Fields, 
 			}
 			if json.Unmarshal(data, &g) != nil || c.Enabled && !g.Enabled {
 				return c, ErrConflict
+			}
+			if c.Enabled {
+				_, err = tx.ExecContext(ctx, "DELETE FROM fs_model_exclusions WHERE gateway=? AND model=?", current.GatewayID, c.Model)
+			} else {
+				_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO fs_model_exclusions VALUES(?,?)", current.GatewayID, c.Model)
+			}
+			if err != nil {
+				return c, err
 			}
 			c = current
 		}
