@@ -123,7 +123,7 @@ class AdvisoryTest(unittest.TestCase):
     def test_exact_programs_and_full_lock(self):
         report = self.invoke("clean", 0)
         self.assertEqual(report["status"], "clean")
-        self.assertEqual(len(report["programs"]), 18)
+        self.assertEqual(len(report["programs"]), 19)
         self.assertEqual(report["programs"].keys(), PROGRAMS.keys())
         self.assertEqual(report["npm"]["dependencies"], 118)
 
@@ -139,7 +139,7 @@ class AdvisoryTest(unittest.TestCase):
             with self.subTest(case=case):
                 report = self.invoke(case, 2)
                 self.assertEqual(report["status"], "incomplete")
-                self.assertEqual(self.calls.count("govulncheck -mode=binary"), 18)
+                self.assertEqual(self.calls.count("govulncheck -mode=binary"), 19)
                 self.assertIn("npm audit", self.calls)
 
     def test_refuse_before_audit(self):

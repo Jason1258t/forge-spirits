@@ -62,6 +62,8 @@ done <"$tmp/guides"
 export GOOS=${target%-*} GOARCH=${target#*-} CGO_ENABLED=0 GOWORK=off
 export GOFLAGS="-p=1 -ldflags=-s"
 scripts/build.sh "$bundle/bin"
+sh deploy/linux/viewer/build.sh "$bundle/bin/forge-viewer"
+test -x "$bundle/bin/forge-viewer"
 test -x "$bundle/bin/forge-spirits"
 test -x "$bundle/bin/forge-dispatch"
 test -x "$bundle/bin/forge-backend-shared"

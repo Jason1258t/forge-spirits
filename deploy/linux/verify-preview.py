@@ -22,6 +22,11 @@ COMMANDS = {
 PROGRAMS = {f"bin/forge-{cmd}": f"forge.local/{module}/cmd/forge-{cmd}"
             for module, commands in COMMANDS.items() for cmd in commands.split()}
 
+# Older signed packages predate the optional VPS service. The trusted
+# manifest pins both its unit and its executable in the new layout.
+VIEWER = "bin/forge-viewer"
+PROGRAMS[VIEWER] = "forge.local/viewer"
+
 
 def require(condition, reason):
     if not condition:
@@ -92,8 +97,11 @@ def verify(root, source, manifest_sha256):
         expected[match[2]] = match[1]
     # Compare against names discovered on disk before using any manifest path.
     require(files - {"SHA256SUMS"} == expected.keys(), "missing or extra files")
+    programs = set(PROGRAMS)
+    if "deploy/linux/viewer/forge-viewer.service" not in files:
+        programs.remove(VIEWER)
     require({"BUILD", "ui/index.html"} <= files and
-            {name for name in files if name.startswith("bin/")} == PROGRAMS.keys(),
+            {name for name in files if name.startswith("bin/")} == programs,
             "incomplete preview or unexpected program")
     for name, digest in expected.items():
         with (root / name).open("rb") as stream:
@@ -112,13 +120,13 @@ def verify(root, source, manifest_sha256):
             and build["target"] == "linux-amd64" and re.fullmatch("[0-9a-f]{40}", build["tree"]),
             "wrong BUILD metadata")
     require((root / "ui/index.html").stat().st_size, "empty UI")
-    for name in PROGRAMS:
+    for name in sorted(programs):
         path = root / name
         require(path.stat().st_mode & stat.S_IXUSR and os.access(path, os.X_OK),
                 f"not executable: {name}")
         with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
             check_program(data, name, build["go"])
-    print(f"verified linux-amd64 source={source} tree={build['tree']} programs={len(PROGRAMS)}")
+    print(f"verified linux-amd64 source={source} tree={build['tree']} programs={len(programs)}")
 
 
 if __name__ == "__main__":

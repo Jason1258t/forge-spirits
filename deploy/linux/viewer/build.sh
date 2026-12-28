@@ -13,4 +13,4 @@ cp "$ui/public/spirit.svg" "$ui/src/sky.svg" "$tmp/web/"
 cp "$fonts/files/manrope-latin-wght-normal.woff2" "$tmp/web/manrope.woff2"
 cp "$fonts/files/manrope-cyrillic-wght-normal.woff2" "$tmp/web/cyrillic.woff2"
 cp "$fonts/LICENSE" "$tmp/web/manrope.txt"
-(cd "$tmp" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$out" .)
+(cd "$tmp" && CGO_ENABLED=0 GOOS=${GOOS:-linux} GOARCH=${GOARCH:-amd64} go build -trimpath -o "$out" .)

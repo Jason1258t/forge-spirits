@@ -35,6 +35,9 @@ class PreviewTest(unittest.TestCase):
             path = self.root / name
             path.write_bytes(binary(command))
             path.chmod(0o700)
+        self.unit = self.root / "deploy/linux/viewer/forge-viewer.service"
+        self.unit.parent.mkdir(parents=True)
+        self.unit.write_bytes(b"unit")
         self.worker = self.root / "bin/forge-spirits"
         self.manifest = self.root / "SHA256SUMS"
         self.seal()
@@ -53,6 +56,18 @@ class PreviewTest(unittest.TestCase):
     def verify(self, system="Linux", machine="x86_64"):
         with patch("platform.system", return_value=system), patch("platform.machine", return_value=machine):
             probe["verify"](self.root, SOURCE, self.pin)
+
+    def test_viewer_required_with_unit_and_legacy_rollback(self):
+        (self.root / "bin/forge-viewer").unlink()
+        self.seal()
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.verify()
+        self.unit.unlink()
+        self.unit.parent.rmdir()
+        self.unit.parent.parent.rmdir()
+        self.unit.parent.parent.parent.rmdir()
+        self.seal()
+        self.verify()
 
     def test_preview_and_host(self):
         self.verify()
