@@ -1,0 +1,80 @@
+# Просмотр Forge Spirits через VPS
+
+Браузер подключается по HTTPS и WSS к одному публичному адресу VPS. Caddy завершает TLS и передаёт запросы по Tailscale с взаимной проверкой сертификатов в отдельную службу forge-viewer на домашнем Linux. Та проверяет Host, пароль и Origin, затем обращается к операторскому Unix-сокету панели. Служба не использует сокет Tailscale Serve и не меняет список доверенных устройств.
+
+Пароль даёт чтение **всей панели оператора**, включая задачи, сессии, отчёты, файлы и настройки всех проектов. VPS видит запросы и пароль. Используйте доверенный VPS и храните пароль в менеджере паролей. У каждого браузера может быть сохранена своя копия одного пароля. В интерфейсе видны обычные кнопки, но служба отклоняет изменения с 403. Только GET и HEAD без тела проходят к панели. WebSocket разрешён для /api/v1/events с точным HTTPS Origin. Команды доступны через исходную [частную панель](../README.md#частный-https-для-одного-mac).
+
+## Подготовка
+
+Нужны действующий [профиль systemd](../README.md) с сокетом /run/forge-spirits-panel.sock режима 0600 и локальным Host 127.0.0.1:19090, свободный порт 11443 в tailnet, Caddy с dns.providers.duckdns на VPS и запись DuckDNS на публичный IP VPS. Укажите DUCKDNS_TOKEN в защищённом окружении службы Caddy. Публичный порт должен принимать HTTPS. Не переназначайте порт другого процесса.
+
+На машине оператора из этого каталога выполните команды ниже. Задайте PUBLIC_HOST с явным нестандартным портом, например panel-example.duckdns.org:28789. HOME_IP и VPS_IP — IPv4 из tailscale ip -4 на соответствующих машинах. OPERATOR — владелец сокета панели. Держите каталог out вне Git.
+
+```sh
+set -eu
+umask 077
+out=$(mktemp -d)
+go vet ./...
+go test -race -count=1 ./...
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$out/forge-viewer" .
+python3 issue.py "$out/login.txt" > "$out/auth.sha256"
+sed -e "s/PUBLIC_HOST/${PUBLIC_HOST:?}/g" -e "s/HOME_IP/${HOME_IP:?}/g" \
+    -e "s/VPS_IP/${VPS_IP:?}/g" -e "s/OPERATOR/${OPERATOR:?}/g" \
+    forge-viewer.service > "$out/forge-viewer.service"
+sed -e "s/PUBLIC_HOST/$PUBLIC_HOST/g" -e "s/HOME_IP/$HOME_IP/g" viewer.caddy > "$out/forge-viewer.caddy"
+echo "$out"
+```
+
+Перенесите пару логин и пароль из login.txt в защищённое хранилище. Отправьте на домашний сервер только auth.sha256, программу и unit, на VPS только forge-viewer.caddy. Для сертификатов скопируйте certificate.sh на оба сервера. Выполните один раз от root на каждом сервере со своим аргументом.
+
+```sh
+# Домашний сервер
+mkdir -m 700 /etc/forge-viewer
+(cd /etc/forge-viewer && sh /path/to/certificate.sh home)
+
+# VPS
+mkdir -m 750 /etc/caddy/forge-viewer
+(cd /etc/caddy/forge-viewer && sh /path/to/certificate.sh vps)
+```
+
+Обменяйте **только** home.crt и vps.crt через проверенный SSH. Оба файла должны лежать рядом с локальным ключом на каждой машине. Сверьте SHA-256 копий. По умолчанию сертификаты действуют 365 дней. До истечения пересоздайте пары в отдельных каталогах и повторите обмен, затем перезапустите forge-viewer и перечитайте Caddy. Недоступность одного из узлов останавливает публичный просмотр.
+
+## Включение и проверка
+
+На домашнем сервере от root из каталога с доставленными файлами выполните
+
+```sh
+install -m 600 auth.sha256 /etc/forge-viewer/
+install -D -m 755 forge-viewer /usr/local/libexec/forge-viewer
+install -m 644 forge-viewer.service /etc/systemd/system/
+systemd-analyze verify /etc/systemd/system/forge-viewer.service
+systemctl daemon-reload
+systemctl enable --now forge-viewer.service
+systemctl is-active forge-viewer.service
+```
+
+На VPS при наличии импорта /etc/caddy/conf.d/*.caddy в Caddyfile выполните от root
+
+```sh
+chgrp caddy /etc/caddy/forge-viewer /etc/caddy/forge-viewer/*
+chmod 640 /etc/caddy/forge-viewer/*
+install -m 640 -g caddy forge-viewer.caddy /etc/caddy/conf.d/
+caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+```
+
+После получения публичного сертификата проверьте из внешней сети. curl с -u viewer запрашивает пароль интерактивно.
+
+```sh
+curl -i "https://$PUBLIC_HOST/"                               # 401
+curl -u viewer -i "https://$PUBLIC_HOST/api/v1/workers"       # 200
+curl -u viewer -i -H 'Origin: https://other.invalid' "https://$PUBLIC_HOST/"  # 403
+curl -u viewer -i -X POST "https://$PUBLIC_HOST/viewer-test"  # 403
+```
+
+В браузере без Tailscale откройте «Исполнители». Проверьте снимок, статус «На связи» и кадр ready в /api/v1/events. При восстановлении подписки сервер подтверждает after или запрашивает новый снимок через reset. Для проверки воспроизведения используйте ещё действующий курсор прошлого снимка того же проекта. Не создавайте задачи ради проверки потока.
+
+## Отзыв и отключение
+
+Чтобы отозвать пароль у всех устройств, создайте новую пару командой issue.py с новым путём. Замените auth.sha256 через install с режимом 0600 и выполните systemctl restart forge-viewer. При этом открытые WebSocket закрываются, systemd заново читает файлы. Сверьте отказ со старым паролем и вход с новым. Используйте только случайный пароль из скрипта.
+
+Для отключения выполните systemctl disable --now forge-viewer на домашнем сервере. На VPS вынесите только forge-viewer.caddy из каталога импорта, проверьте конфигурацию и перечитайте Caddy. Сверьте работу остальных сайтов и частной панели. Worker, Backend и маршруты Serve перезапускать не нужно.

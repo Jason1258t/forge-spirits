@@ -1,0 +1,17 @@
+PUBLIC_HOST {
+	tls {
+		dns duckdns {env.DUCKDNS_TOKEN}
+	}
+	reverse_proxy https://HOME_IP:11443 {
+		header_up Host {hostport}
+		transport http {
+			versions 1.1
+			tls_server_name panel.internal
+			tls_client_auth /etc/caddy/forge-viewer/vps.crt /etc/caddy/forge-viewer/vps.key
+			tls_trust_pool file /etc/caddy/forge-viewer/home.crt
+			dial_timeout 3s
+			tls_timeout 5s
+			response_header_timeout 40s
+		}
+	}
+}
