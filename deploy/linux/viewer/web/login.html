@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0d1b">
+  <title>Вход · Forge Spirits</title>
+  <link rel="icon" href="/auth/spirit.svg">
+  <link rel="stylesheet" href="/auth/login.css">
+  <script defer src="/auth/login.js"></script>
+</head>
+<body>
+  <main>
+    <div class="sky"><img src="/auth/spirit.svg" width="82" height="82" alt=""></div>
+    <h1>Forge Spirits</h1>
+    <p>Вход в панель управления</p>
+    <form method="post" action="/auth/login">
+      <label for="username">Логин</label>
+      <input id="username" name="username" value="operator" autocomplete="username" required autocapitalize="none" spellcheck="false">
+      <label for="password">Пароль</label>
+      <div class="password">
+        <input id="password" type="password" name="password" autocomplete="current-password" placeholder="Введите пароль" required>
+        <button type="button" aria-label="Показать пароль" hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/>
+          </svg>
+        </button>
+      </div>
+      <small hidden>Включён Caps Lock</small>
+      {{if .}}<div role="alert">{{.}}</div>{{end}}
+      <button type="submit">Войти</button>
+    </form>
+  </main>
+</body>
+</html>

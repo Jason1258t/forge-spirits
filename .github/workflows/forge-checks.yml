@@ -75,6 +75,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             python3 -ISB -m unittest discover -s integration/ocw-transition
           fi
+          sh deploy/linux/viewer/build.sh "$RUNNER_TEMP/forge-viewer"
           for mod in */go.mod deploy/linux/viewer/go.mod; do
             (cd "$(dirname "$mod")" && go mod verify && go vet ./... && go test -race -p 2 -count=1 -v ./...)
           done

@@ -1,5 +1,5 @@
 [Unit]
-Description=Read-only Forge Spirits panel for the VPS
+Description=Forge Spirits operator panel for the VPS
 After=tailscaled.service
 Wants=tailscaled.service
 StartLimitIntervalSec=0
@@ -9,7 +9,7 @@ User=OPERATOR
 LoadCredential=home.crt:/etc/forge-viewer/home.crt
 LoadCredential=home.key:/etc/forge-viewer/home.key
 LoadCredential=vps.crt:/etc/forge-viewer/vps.crt
-LoadCredential=auth.sha256:/etc/forge-viewer/auth.sha256
+LoadCredential=operator.sha256:/etc/forge-viewer/operator.sha256
 ExecStart=/usr/local/libexec/forge-viewer -listen HOME_IP:11443 -public PUBLIC_HOST
 Restart=on-failure
 RestartSec=10

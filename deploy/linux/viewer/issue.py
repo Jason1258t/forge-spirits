@@ -1,4 +1,4 @@
-"""Save a random viewer credential locally. Only the digest goes to the home service."""
+"""Save a random operator credential locally. Only the digest goes to the home service."""
 import hashlib
 import os
 from pathlib import Path
@@ -8,5 +8,5 @@ import sys
 password = secrets.token_urlsafe(32)
 os.umask(0o077)
 with Path(sys.argv[1]).open("x") as f:
-    f.write(f"viewer:{password}\n")
+    f.write(f"operator:{password}\n")
 print(hashlib.sha256(password.encode()).hexdigest())
