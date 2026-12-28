@@ -21,12 +21,14 @@ import (
 )
 
 type Result struct {
-	Limit  *LimitReceipt `json:",omitempty"`
-	Reason string
-	SHA256 string
-	Tree   string
-	Size   int64
-	Seal   string
+	ChecksSHA256 string        `json:",omitempty"`
+	CheckFailure string        `json:",omitempty"`
+	Limit        *LimitReceipt `json:",omitempty"`
+	Reason       string
+	SHA256       string
+	Tree         string
+	Size         int64
+	Seal         string
 }
 
 type checkout struct{ root, dir string }
@@ -82,13 +84,13 @@ var secretPattern = regexp.MustCompile(`(?i)(-----BEGIN [^-]*PRIVATE KEY|\b(auth
 
 // Execute freezes the proposed diff before testing it on an independent index
 // and working directory. No command runs with the original project as its cwd.
-func (p Profile) Execute(ctx context.Context, root string, task []byte) Result {
-	return p.execute(ctx, root, task, nil)
+func (p Profile) Execute(ctx context.Context, root string, task []byte, criteria ...string) Result {
+	return p.execute(ctx, root, task, nil, criteria)
 }
 
 // ExecuteChain clones a local bare repository and checks that its authorized
 // tip is still the pinned commit after checkout, before invoking the harness.
-func (p Profile) ExecuteChain(ctx context.Context, root string, task []byte, confirm func(context.Context) bool) Result {
+func (p Profile) ExecuteChain(ctx context.Context, root string, task []byte, confirm func(context.Context) bool, criteria ...string) Result {
 	if confirm == nil || !filepath.IsAbs(p.Repository) {
 		return Result{Reason: "base_changed"}
 	}
@@ -96,16 +98,20 @@ func (p Profile) ExecuteChain(ctx context.Context, root string, task []byte, con
 	if err != nil || string(out) != "true\n" {
 		return Result{Reason: "base_changed"}
 	}
-	return p.execute(ctx, root, task, confirm)
+	return p.execute(ctx, root, task, confirm, criteria)
 }
 
-func (p Profile) execute(ctx context.Context, root string, task []byte, confirm func(context.Context) bool) (r Result) {
+func (p Profile) execute(ctx context.Context, root string, task []byte, confirm func(context.Context) bool, criteria []string) (r Result) {
 	defer func() {
 		if ctx.Err() != nil {
 			r.Reason = "timeout_or_stop"
 			r.Seal = ""
 		}
 	}()
+	checks, problem := parseChecks(criteria, p.Paths)
+	if problem != "" {
+		return Result{Reason: "criteria_invalid", CheckFailure: problem}
+	}
 	r.Reason = "checkout_failed"
 	observed(ctx, Checkout)
 	root, e := filepath.EvalSymlinks(root)
@@ -150,7 +156,8 @@ func (p Profile) execute(ctx context.Context, root string, task []byte, confirm 
 	if e != nil || len(files) == 0 {
 		return
 	}
-	for _, name := range strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00") {
+	changed := strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00")
+	for _, name := range changed {
 		if !slices.Contains(p.Paths, name) {
 			return
 		}
@@ -189,6 +196,13 @@ func (p Profile) execute(ctx context.Context, root string, task []byte, confirm 
 	}
 	if actual, e := verify.tree(ctx); e != nil || actual != tree {
 		return
+	}
+	if len(checks) > 0 {
+		if r.CheckFailure = verify.checkFiles(ctx, checks, p.Commit, tree, changed); r.CheckFailure != "" {
+			r.Reason = "criteria_failed"
+			return
+		}
+		r.ChecksSHA256 = CriteriaDigest(criteria)
 	}
 	r.Reason = "passed"
 	// Keep any extra state produced by the harness. Even trusted tools can

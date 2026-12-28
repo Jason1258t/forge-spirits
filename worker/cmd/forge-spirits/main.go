@@ -204,7 +204,7 @@ func (o *options) root() *cobra.Command {
 				f.StringVar(&o.request.Fields.Title, "title", "", "Task title")
 				cmd.MarkFlagRequired("title")
 				f.StringVar(&o.request.Fields.Description, "description", "", "Task description")
-				f.StringArrayVar(&o.request.Fields.Criteria, "criterion", nil, "Acceptance criterion (repeatable)")
+				f.StringArrayVar(&o.request.Fields.Criteria, "criterion", nil, "Acceptance criterion (repeatable, text or @check/v1 JSON, see worker/contractor.md)")
 				f.StringArrayVar(&o.request.Fields.DependsOn, "depends-on", nil, "Prerequisite task ID (repeatable)")
 			}
 			if words[0] == "amend" {

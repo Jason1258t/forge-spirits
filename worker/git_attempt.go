@@ -50,7 +50,11 @@ func (s *Supervisor) launch(ctx context.Context, w *Worker, a *attempt, grant t.
 		}
 	}
 	prompt := card.Fields.Title + "\n" + card.Fields.Description + "\n"
-	for _, criterion := range card.Fields.Criteria {
+	criteria := append([]string(nil), card.Fields.Criteria...)
+	for _, criterion := range criteria {
+		if runner.IsCheck(criterion) {
+			continue
+		}
 		prompt += "- " + criterion + "\n"
 	}
 	prompt += executionBrief(card)
@@ -112,9 +116,9 @@ func (s *Supervisor) launch(ctx context.Context, w *Worker, a *attempt, grant t.
 	go func() {
 		result := runner.RunLimited(op, root, limits, func(ctx context.Context) runner.Result {
 			if confirm != nil {
-				return p.ExecuteChain(ctx, root, []byte(prompt), confirm)
+				return p.ExecuteChain(ctx, root, []byte(prompt), confirm, criteria...)
 			}
-			return p.Execute(ctx, root, []byte(prompt))
+			return p.Execute(ctx, root, []byte(prompt), criteria...)
 		})
 		cancel()
 		if !<-kept {
@@ -192,6 +196,12 @@ func (a *attempt) gitReport() st.Report {
 	c := a.Claim
 	report := st.Report{ProjectID: c.ProjectID, AttemptID: c.AttemptID, ReportID: a.Outcome.ReportID, Verification: "failed", Artifacts: []st.Object{}, Receipts: []st.Receipt{}}
 	report.Summary = fmt.Sprintf("Git %s, task %s revision %d, isolation %s, result %s", a.Git.Commit, c.TaskID, c.ExpectedRevision, a.Git.Isolation, r.Reason)
+	if r.CheckFailure != "" {
+		report.Summary += ", " + r.CheckFailure
+	}
+	if r.ChecksSHA256 != "" {
+		report.Summary += ", criteria SHA-256 " + r.ChecksSHA256
+	}
 	if a.Cancel {
 		report.Verification = "blocked"
 		report.Summary += " (cancelled)"

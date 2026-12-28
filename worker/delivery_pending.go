@@ -7,6 +7,7 @@ import (
 
 	st "forge.local/contracts/storage/v1"
 	t "forge.local/contracts/taskservice/v1"
+	"forge.local/worker/internal/runner"
 )
 
 // DeliveryCandidate describes one verified patch in a local snapshot.
@@ -27,11 +28,12 @@ type DeliveryCandidate struct {
 // Only the public candidate crosses the socket. Keep the private proof for
 // comparison with both TaskService and the live checkpoint after I/O.
 type deliveryRead struct {
-	candidate DeliveryCandidate
-	claim     t.Claim
-	fence     string
-	report    st.Report
-	baseID    string
+	candidate    DeliveryCandidate
+	claim        t.Claim
+	fence        string
+	report       st.Report
+	baseID       string
+	checksSHA256 string
 }
 
 // Called with w.mu held. Never consume a result intended for pollDelivery.
@@ -50,7 +52,7 @@ func (w *Worker) deliveryRead(a *attempt, project string, binding projectBinding
 	}
 	report := a.gitReport()
 	return deliveryRead{
-		claim: c, fence: g.Fence, report: report, baseID: g.BaseID,
+		claim: c, fence: g.Fence, report: report, baseID: g.BaseID, checksSHA256: g.Result.ChecksSHA256,
 		candidate: DeliveryCandidate{
 			ProjectID: project, TaskID: c.TaskID, AttemptID: c.AttemptID,
 			SHA256: report.PackageID, ArtifactID: report.Artifacts[0].ArtifactID,
@@ -106,7 +108,7 @@ func (w *Worker) pendingDeliveries(ctx context.Context, project string) ([]Deliv
 		if err != nil {
 			return nil, t.ErrUnavailable
 		}
-		if card.Key != c.Key || card.Generation != c.Generation || card.Status != "running" || card.Revision != c.ExpectedRevision+1 {
+		if card.Key != c.Key || card.Generation != c.Generation || card.Status != "running" || card.Revision != c.ExpectedRevision+1 || runner.CriteriaDigest(card.Fields.Criteria) != read.checksSHA256 {
 			continue
 		}
 		r, err := w.provisioner.execution.Lookup(ctx, c.Key, c.Generation, c.AttemptID)

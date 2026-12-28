@@ -162,6 +162,10 @@ func (a *attempt) resultText() string {
 		return "Не удалось записать патч. Проверьте свободное место и права на каталог попытки."
 	case "apply_failed":
 		return "Патч не применился в отдельной копии. Сверьте исходную ревизию и состав изменений."
+	case "criteria_invalid":
+		return "Проверьте формат предметного критерия и разрешённые пути. Исполнитель не запущен. " + a.Git.Result.CheckFailure
+	case "criteria_failed":
+		return "Результат не соответствует критериям задачи. Доставка заблокирована. " + a.Git.Result.CheckFailure
 	case "verification_failed":
 		return "Проверка патча не пройдена. Проверьте команду проверки и результат в отдельной копии."
 	case "timeout_or_stop":
@@ -201,7 +205,7 @@ func (a *attempt) recordContractor(ctx context.Context, w *Worker, complete bool
 	if complete {
 		event.EventID = "end"
 		switch g.Result.Reason {
-		case "passed", "resource_limit", "checkout_failed", "contractor_failed", preflight.LibraryNotPrivate, "unsafe_changes", "package_failed", "apply_failed", "verification_failed", "timeout_or_stop", "operator_reconciled":
+		case "passed", "resource_limit", "checkout_failed", "contractor_failed", preflight.LibraryNotPrivate, "unsafe_changes", "package_failed", "apply_failed", "verification_failed", "criteria_invalid", "criteria_failed", "timeout_or_stop", "operator_reconciled":
 			switch a.Outcome.Status {
 			case "done", "cancelled", "failed":
 				event.Text = "Contractor: " + a.Outcome.Status + " (" + g.Result.Reason + ")"

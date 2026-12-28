@@ -91,7 +91,8 @@ func (s *Supervisor) reserve(w *Worker, v t.Task, binding projectBinding) *attem
 		if s.demo == nil {
 			return nil
 		}
-		a.BudgetMS, a.Fail, a.UnknownDelivery = s.demo.DurationMS, s.demo.Fail, s.demo.UnknownDelivery
+		// A synthetic manifest can never satisfy a required Git file check.
+		a.BudgetMS, a.Fail, a.UnknownDelivery = s.demo.DurationMS, s.demo.Fail || runner.CriteriaDigest(v.Fields.Criteria) != "", s.demo.UnknownDelivery
 	}
 	return a
 }
