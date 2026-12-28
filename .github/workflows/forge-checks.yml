@@ -76,6 +76,10 @@ jobs:
             python3 -ISB -m unittest discover -s integration/ocw-transition
           fi
           sh deploy/linux/viewer/build.sh "$RUNNER_TEMP/forge-viewer"
+          # TestRuntimeBoundaries runs offline before the loop reaches worker.
+          for module in contracts worker backend; do
+            GOWORK=off go -C "$module" mod download
+          done
           for mod in */go.mod deploy/linux/viewer/go.mod; do
             (cd "$(dirname "$mod")" && go mod verify && go vet ./... && go test -race -p 2 -count=1 -v ./...)
           done

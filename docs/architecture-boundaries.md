@@ -29,6 +29,9 @@
 Для короткой проверки нужны Go и заполненный кеш зависимостей модулей. Используйте [команды сборки](../README.md#контрольная-сборка) для первого запуска. Тест графа выполняет `go list -deps` без скачивания модулей и учитывает текущие GOOS, GOARCH и параметры сборки.
 
 ```sh
+for module in contracts worker backend; do
+  GOWORK=off go -C "$module" mod download || exit 1
+done
 go -C integration test -count=1 -run '^TestRuntimeBoundaries$' .
 go -C worker test -race -count=1 -run '^(TestIndependentHistoryPorts|TestAcquireReplyLostWithRepeatedWakeup|TestProfileSwapWithBlockedSuccessor)$' . ./tasksqlite
 ```
