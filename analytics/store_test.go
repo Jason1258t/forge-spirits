@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -227,11 +228,35 @@ func TestExportAfterRejectedBatch(t *testing.T) {
 	}
 	data, err := os.ReadFile(p)
 	must(t, err)
-	if string(data) != "{\"items\":[]}\n" {
+	var got Summary
+	if json.Unmarshal(data, &got) != nil || got.ExportedAt == "" || got.Items == nil || len(got.Items) != 0 || bytes.Contains(data, []byte("incomplete")) {
 		t.Fatalf("changed on-disk summary: %s", data)
 	}
 	// A successful export from a second producer cannot erase this warning.
 	must(t, tempStore(t).Export(ctx, p))
 	_, err = os.Stat(p + ".incomplete")
 	must(t, err)
+}
+
+func TestCoverageByActualModel(t *testing.T) {
+	ctx, s := t.Context(), tempStore(t)
+	f := fixtures(t)
+	request, call := f[0], f[1]
+	request.Model = "primary"
+	call.Model = "backup"
+	unknown, orphan := call, call
+	unknown.CallID, unknown.ID, unknown.Outcome = "two", "two", "unknown"
+	orphan.CallID, orphan.ID, orphan.RequestID = "three", "three", "absent"
+	n := int64(42)
+	call.OutputTokens, call.TTFTMs = &n, &n
+	for range 2 {
+		must(t, s.RecordBatch(ctx, request, call, unknown, orphan))
+	}
+	sum, err := s.Summary(ctx)
+	must(t, err)
+	b := sum.Items[0]
+	if b.Model != "backup" || b.Requests != 0 || b.Calls != 3 || b.ReroutedCalls != 2 || b.UnmatchedCalls != 1 || b.UnknownCalls != 1 || b.Errors != 0 ||
+		b.OutputTokens != nil || b.KnownOutputTokens == nil || *b.KnownOutputTokens != 42 || b.TTFTSamples != 1 || b.TokenSamples != 1 || b.TTFTP95Ms != nil || sum.Items[1].Requests != 1 {
+		t.Fatal(sum)
+	}
 }

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { api } from './api'
 import { demo } from './types'
-import { harnessName, summarize } from './library'
+import { coverage, harnessName, summarize } from './library'
 import { Loading, Select } from './ui'
 import { HarnessSelect, ModuleError } from './Connections'
 import s from './style.module.css'
@@ -22,6 +22,8 @@ const originName = (key: string) =>
     ['live', 'Рабочие запросы'],
     ['benchmark', 'Бенчмарки'],
     ['replay', 'Воспроизведение'],
+    ['probe', 'Диагностика'],
+    ['demo', 'Демонстрация'],
   ]).get(key) ?? key
 const number = (n: number | null) => (n == null ? '—' : n.toLocaleString('ru-RU'))
 export function Analytics() {
@@ -39,6 +41,7 @@ export function Analytics() {
       (!harness || harness === r.harness) && r.model.toLowerCase().includes(text.toLowerCase().trim()),
   )
   const total = summarize(visible)
+  const { unknown, samples, known } = coverage(visible)
   const checked = total.passed + total.failed
   return (
     <main className={c.page}>
@@ -46,9 +49,10 @@ export function Analytics() {
         <div>
           <h1>Аналитика</h1>
           <p>
-            {demo
-              ? 'Демо. Все показатели синтетические.'
-              : 'Наблюдения по моделям и harness. Каждый источник учитывается отдельно.'}
+            {demo ? 'Демо. Все показатели синтетические.' : 'Все проекты в экспорте · за всё время'}
+            {query.data?.exportedAt && (
+              <> · Экспорт {new Date(query.data.exportedAt).toLocaleString('ru-RU')}</>
+            )}
           </p>
         </div>
         <button className={s.outline} disabled={query.isFetching} onClick={() => void query.refetch()}>
@@ -137,9 +141,9 @@ export function Analytics() {
                 {[
                   ['Логические запросы', number(total.requests), Layers3, 'iris'],
                   ['Физические вызовы', number(total.calls), Activity, 'blue'],
-                  ['Ошибки', number(total.errors), TriangleAlert, 'orange'],
+                  ['Ошибки вызовов', number(total.errors), TriangleAlert, 'orange'],
                   [
-                    'Успешные проверки',
+                    'Проверки пакетов',
                     checked ? number(total.passed) + ' / ' + number(checked) : '—',
                     CheckCheck,
                     'green',
@@ -159,6 +163,12 @@ export function Analytics() {
                   <h2>Модели и исполнение</h2>
                   <span>{originName(origin)}</span>
                 </div>
+                <div className={c.foot}>
+                  Запрос учитывается у выбранной модели. Каждый вызов учитывается у модели, к которой
+                  обратился шлюз.
+                  {visible.some((row) => row.calls !== row.requests) &&
+                    ' При смене маршрута у резервной модели могут быть вызовы без собственных запросов.'}
+                </div>
                 <table aria-label="Статистика моделей">
                   <thead>
                     <tr>
@@ -168,10 +178,10 @@ export function Analytics() {
                         'Запросы',
                         'Вызовы',
                         'Ошибки',
+                        'Исход неизвестен',
                         'TTFT p95',
                         'Токены выхода',
-                        'Пройдено',
-                        'Провалено',
+                        'Проверки пройдены',
                       ].map((h) => (
                         <th key={h} scope="col">
                           {h}
@@ -185,37 +195,59 @@ export function Analytics() {
                         <th scope="row">{row.model}</th>
                         <td data-label="Harness">{harnessName(row.harness)}</td>
                         <td data-label="Запросы">{number(row.requests)}</td>
-                        <td data-label="Вызовы">{number(row.calls)}</td>
+                        <td data-label="Вызовы">
+                          {number(row.calls)}
+                          {!!row.reroutedCalls && (
+                            <small>С другой модели · {number(row.reroutedCalls)}</small>
+                          )}
+                          {!!row.unmatchedCalls && (
+                            <small>Без связи с запросом · {number(row.unmatchedCalls)}</small>
+                          )}
+                        </td>
                         <td data-label="Ошибки" data-color={row.errors ? 'orange' : ''}>
                           {number(row.errors)}
                         </td>
+                        <td data-label="Исход неизвестен">{number(row.unknownCalls ?? null)}</td>
                         <td data-label="TTFT p95">
-                          {row.ttftP95Ms == null || row.requests < 20
+                          {row.ttftP95Ms == null || (row.ttftSamples ?? row.calls) < 20
                             ? '—'
                             : number(row.ttftP95Ms) + ' мс'}
+                          {row.ttftSamples != null && <small>Замеров · {number(row.ttftSamples)}</small>}
                         </td>
-                        <td data-label="Токены выхода">{number(row.outputTokens)}</td>
-                        <td data-label="Пройдено" data-color="green">
-                          {number(row.passed)}
+                        <td data-label="Токены выхода">
+                          {number(row.outputTokens ?? row.knownOutputTokens ?? null)}
+                          {row.tokenSamples != null && row.calls > 0 && (
+                            <small>
+                              Вызовы · {number(row.tokenSamples)} из {number(row.calls)}
+                            </small>
+                          )}
                         </td>
-                        <td data-label="Провалено">{number(row.failed)}</td>
+                        <td data-label="Проверки пройдены">
+                          {row.passed + row.failed
+                            ? number(row.passed) + ' / ' + number(row.passed + row.failed)
+                            : '—'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 <div className={c.foot}>
-                  Токены выхода · {number(total.outputTokens)}
-                  {total.outputTokens == null && ' (есть пропуски)'}
+                  Вызовы с неизвестным исходом · {number(unknown)}
+                  <br />
+                  Известные токены выхода · {number(known)}
+                  {samples != null &&
+                    ' по ' + number(samples) + ' из ' + number(total.calls) + ' вызовов'}
+                  {!!total.calls && total.outputTokens == null && ' (есть пропуски)'}
                 </div>
               </div>
               <div className={c.legend}>
                 <p>
-                  TTFT p95 — время до первого токена у 95% запросов. При выборке менее 20 запросов
-                  показатель скрыт.
+                  TTFT p95 — время до первого фрагмента текста. Для расчёта нужно 20 замеров. Токены
+                  суммируются только по вызовам с известным расходом.
                 </p>
                 <p>
-                  Прочерк означает нехватку данных. Ошибки вызовов и результаты проверок учитываются
-                  отдельно.
+                  Проверки пакетов — пройденные из всех с известным вердиктом. Прочерк означает нехватку
+                  данных. Успешный ответ модели не подтверждает качество результата.
                 </p>
               </div>
             </>

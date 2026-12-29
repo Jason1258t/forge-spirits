@@ -51,6 +51,13 @@ def model(name):
 for name, value in example.items():
     check(model(name), value)
 check(model("AnalyticsSummary"), {"items": []})
+sample = dict(model="fixture", harness="opencode", origin="live", requests=0,
+              calls=2, errors=0, passed=0, failed=0, ttftP95Ms=None, outputTokens=None)
+check(model("AnalyticsItem"), sample)
+check(model("AnalyticsSummary"), {"exportedAt": "2026-12-29T13:00:00Z", "items": [
+    dict(sample, unknownCalls=1, reroutedCalls=2, unmatchedCalls=0, ttftSamples=1,
+         tokenSamples=1, knownOutputTokens=23)]})
+check(model("AnalyticsItem"), dict(sample, unknownCalls=-1), False)
 check(model("AnalyticsSummary"), {"items": [], "incomplete": True})
 check(model("AnalyticsSummary"), {"items": [], "incomplete": False}, False)
 check(model("AnalyticsSummary"), {"items": [], "marker": "private"}, False)

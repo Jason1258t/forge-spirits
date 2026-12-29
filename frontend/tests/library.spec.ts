@@ -282,3 +282,44 @@ test('API · retry a lost provider creation after reload without duplicating the
   expect(ids).toHaveLength(2)
   expect(ids[0]).toBe(ids[1])
 })
+
+test('API · reserve model has measured calls without logical requests', async ({ page }) => {
+  const backup = {
+    model: 'backup',
+    harness: 'opencode',
+    origin: 'live',
+    requests: 0,
+    calls: 25,
+    errors: 1,
+    reroutedCalls: 24,
+    unmatchedCalls: 1,
+    unknownCalls: 2,
+    ttftSamples: 20,
+    ttftP95Ms: 95,
+    tokenSamples: 19,
+    knownOutputTokens: 520,
+    outputTokens: null,
+    passed: 0,
+    failed: 0,
+  }
+  await page.route('**/api/v1/**', (r) =>
+    r.fulfill({
+      json: r.request().url().endsWith('/analytics')
+        ? { items: [backup], exportedAt: '2026-12-29T10:00:00Z' }
+        : { items: [], nextCursor: null },
+    }),
+  )
+  await page.goto('http://127.0.0.1:5189')
+  await nav(page, 'Аналитика')
+  const table = page.getByRole('table')
+  await expect(table).toContainText('С другой модели · 24')
+  await expect(table).toContainText('Без связи с запросом · 1')
+  await expect(table).toContainText('95 мс')
+  await expect(table).toContainText('Замеров · 20')
+  await expect(table.locator('td').last()).toHaveText('—')
+  await expect(page.getByText(/Вызовы с неизвестным исходом · 2/)).toContainText(
+    '520 по 19 из 25 вызовов',
+  )
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+})

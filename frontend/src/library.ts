@@ -93,6 +93,12 @@ export function observation(row: Observation): Observation {
   if (
     ![row.model, row.origin, row.harness].every((value) => typeof value === 'string') ||
     ![row.requests, row.calls, row.errors, row.passed, row.failed].every(count) ||
+    [row.unknownCalls, row.reroutedCalls, row.unmatchedCalls, row.ttftSamples, row.tokenSamples].some(
+      (n) => n !== undefined && (!count(n) || n > row.calls),
+    ) ||
+    row.errors + (row.unknownCalls ?? 0) > row.calls ||
+    (row.reroutedCalls ?? 0) + (row.unmatchedCalls ?? 0) > row.calls ||
+    (row.knownOutputTokens != null && !count(row.knownOutputTokens)) ||
     (row.outputTokens !== null && !count(row.outputTokens)) ||
     (row.ttftP95Ms !== null && (!Number.isFinite(row.ttftP95Ms) || row.ttftP95Ms < 0))
   )
@@ -110,8 +116,32 @@ export function summarize(rows: Observation[]) {
   }
   for (const row of rows) {
     for (const k of ['requests', 'calls', 'errors', 'passed', 'failed'] as const) sums[k] += row[k]
-    sums.outputTokens =
-      row.outputTokens == null || sums.outputTokens == null ? null : sums.outputTokens + row.outputTokens
+    sums.outputTokens = !row.calls
+      ? sums.outputTokens
+      : row.outputTokens == null || sums.outputTokens == null
+        ? null
+        : sums.outputTokens + row.outputTokens
   }
+  if (!sums.calls) sums.outputTokens = null
   return sums
+}
+
+export function coverage(rows: Observation[]) {
+  function sum(field: 'unknownCalls' | 'tokenSamples' | 'knownOutputTokens') {
+    let n = 0
+    for (const row of rows) {
+      if (!row.calls) continue
+      const value =
+        field === 'tokenSamples' && row.outputTokens != null
+          ? row.calls
+          : field === 'knownOutputTokens'
+            ? (row.outputTokens ?? row.knownOutputTokens ?? (row.tokenSamples === 0 ? 0 : null))
+            : row[field]
+      if (value == null) return null
+      n += value
+    }
+    return n
+  }
+  const samples = sum('tokenSamples')
+  return { unknown: sum('unknownCalls'), samples, known: samples ? sum('knownOutputTokens') : null }
 }

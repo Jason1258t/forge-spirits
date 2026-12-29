@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -40,8 +41,12 @@ func TestCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(dest)
-	if err != nil || strings.TrimSpace(string(got)) != `{"items":[{"model":"fixture","harness":"cli","origin":"demo","requests":1,"calls":0,"errors":0,"ttftP95Ms":null,"outputTokens":null,"passed":0,"failed":0}]}` {
+	var sum analytics.Summary
+	if err != nil || json.Unmarshal(got, &sum) != nil || len(sum.Items) != 1 || sum.Items[0] != (analytics.Item{Model: "fixture", Harness: "cli", Origin: "demo", Requests: 1}) {
 		t.Fatal(string(got), err)
+	}
+	if _, err = time.Parse(time.RFC3339Nano, sum.ExportedAt); err != nil {
+		t.Fatal(err)
 	}
 }
 

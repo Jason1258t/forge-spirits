@@ -814,6 +814,18 @@ export interface components {
             requests: number;
             calls: number;
             errors: number;
+            /** @description Calls linked to a logical request for a different model. */
+            reroutedCalls?: number;
+            /** @description Calls with no matching logical request in the same source, harness and origin. */
+            unmatchedCalls?: number;
+            /** @description Physical calls with unconfirmed outcome. */
+            unknownCalls?: number;
+            /** @description Number of observed times to first text. */
+            ttftSamples?: number;
+            /** @description Number of calls with reported output tokens. */
+            tokenSamples?: number;
+            /** @description Sum over tokenSamples only. Null when no sample exists. */
+            knownOutputTokens?: number | null;
             ttftP95Ms: number | null;
             outputTokens: number | null;
             passed: number;
@@ -855,6 +867,11 @@ export interface components {
         OperationIdentifier: string;
         AnalyticsSummary: {
             items: components["schemas"]["AnalyticsItem"][];
+            /**
+             * Format: date-time
+             * @description Time the snapshot was exported, independent of the last observed call.
+             */
+            exportedAt?: string;
             /**
              * @description A local producer reported possible gaps in this snapshot. Absence does not guarantee complete coverage.
              * @constant

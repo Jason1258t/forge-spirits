@@ -335,9 +335,11 @@ export const api = {
   getModelMatrix: async () => modelEntries(await read<S['ModelMatrix']>('/model-matrix')),
   connections: async () => (await read<{ items: Connection[] }>('/connections')).items.map(connection),
   analytics: async () => {
-    const { items, incomplete } = await read<S['AnalyticsSummary']>('/analytics')
+    const { items, incomplete, exportedAt } = await read<S['AnalyticsSummary']>('/analytics')
     if (incomplete !== undefined && incomplete !== true) throw new Error('Некорректный ответ аналитики')
-    return { items: items.map(observation), incomplete }
+    if (exportedAt !== undefined && !Number.isFinite(Date.parse(exportedAt)))
+      throw new Error('Некорректная дата экспорта')
+    return { items: items.map(observation), incomplete, exportedAt }
   },
   saveConnection: async (name: string, config: Settings) =>
     connection(

@@ -902,3 +902,24 @@
   background: var(--ink);
   color: var(--panel);
 }
+
+.breakdown td small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.breakdown .tableHead + .foot {
+  padding-top: 0;
+  line-height: 1.6;
+}
+@media (max-width: 990px) {
+  .breakdown td:has(small) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+  }
+  .breakdown td small {
+    grid-column: 1/-1;
+  }
+}

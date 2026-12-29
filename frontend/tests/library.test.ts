@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   connection,
+  coverage,
   observation,
   reference,
   settings,
@@ -76,4 +77,28 @@ test('unknown token use is distinct from zero and outcomes are independent', () 
     failed: 2,
     outputTokens: null,
   })
+})
+
+test('rows without calls cannot erase usage, missing outcomes remain unknown', () => {
+  const row: Observation = {
+    model: 'sample',
+    origin: 'live',
+    harness: 'opencode',
+    requests: 1,
+    calls: 0,
+    errors: 0,
+    passed: 0,
+    failed: 0,
+    ttftP95Ms: null,
+    outputTokens: null,
+  }
+  const reserve = { ...row, requests: 0, calls: 2, outputTokens: 20 }
+  expect(summarize([row, reserve]).outputTokens).toBe(20)
+  expect(coverage([row, reserve])).toEqual({ unknown: null, samples: 2, known: 20 })
+  expect(
+    coverage([
+      { ...reserve, unknownCalls: 0, outputTokens: null, knownOutputTokens: 0, tokenSamples: 1 },
+    ]),
+  ).toEqual({ unknown: 0, samples: 1, known: 0 })
+  expect(() => observation({ ...reserve, unknownCalls: 2, errors: 1 })).toThrow()
 })

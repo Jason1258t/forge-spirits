@@ -1307,6 +1307,45 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "reroutedCalls": {
+            "description": "Calls linked to a logical request for a different model.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unmatchedCalls": {
+            "description": "Calls with no matching logical request in the same source, harness and origin.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unknownCalls": {
+            "description": "Physical calls with unconfirmed outcome.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ttftSamples": {
+            "description": "Number of observed times to first text.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "tokenSamples": {
+            "description": "Number of calls with reported output tokens.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "knownOutputTokens": {
+            "description": "Sum over tokenSamples only. Null when no sample exists.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "ttftP95Ms": {
             "type": [
               "integer",
@@ -1513,6 +1552,11 @@
             "items": {
               "$ref": "#/components/schemas/AnalyticsItem"
             }
+          },
+          "exportedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time the snapshot was exported, independent of the last observed call."
           },
           "incomplete": {
             "type": "boolean",

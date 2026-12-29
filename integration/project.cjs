@@ -412,9 +412,13 @@ envAllow: [FS_FIX, FS_FIX_BASE_URL]
     const backup = items.find((x) => x.model === 'fixture')
     assert.deepEqual([primary.requests, primary.calls, primary.errors], [2, 1, 1])
     assert.deepEqual([backup.requests, backup.calls, backup.errors, backup.passed], [0, 2, 0, 1])
+    assert.equal(backup.reroutedCalls, 2)
+    assert.equal(backup.unmatchedCalls, 0)
+    assert.equal(backup.unknownCalls, 0)
     console.log('PASS first 429 → pinned backup, 2 logical requests, 3 calls, 1 independent verdict')
     await btn('Аналитика').click()
     await expect(page.getByRole('table')).toContainText('fixture')
+    await expect(page.getByRole('table')).toContainText('С другой модели · 2')
     console.log(
       'PASS gateway → outbox → separate PostgreSQL database → Backend → Chromium',
     )
