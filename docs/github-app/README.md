@@ -22,7 +22,7 @@
 
 ## Сборка иконки
 
-[Исходник SVG](acceptance.svg) использует сетку 32×32, образ [духа из панели](../../frontend/public/spirit.svg) и [цвета интерфейса](../../frontend/src/theme.css). Мятная галочка отличает приложение приёмки от панели. В каталоге `docs/github-app` соберите PNG 512×512 через librsvg и проверьте круглую миниатюру через ImageMagick 7.
+[Исходник SVG](acceptance.svg) использует сетку 32×32, образ [духа из панели](../../frontend/src/spirit.svg) и [цвета интерфейса](../../frontend/src/theme.css). Мятная галочка отличает приложение приёмки от панели. В каталоге `docs/github-app` соберите PNG 512×512 через librsvg и проверьте круглую миниатюру через ImageMagick 7.
 
 ```sh
 rsvg-convert acceptance.svg > acceptance.png

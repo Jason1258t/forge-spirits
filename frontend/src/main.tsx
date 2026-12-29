@@ -1,3 +1,4 @@
+import spirit from './spirit.svg?no-inline'
 import { ProjectMenu } from './ProjectMenu'
 import { Repositories } from './Repositories'
 import { Office } from './Office'
@@ -214,7 +215,7 @@ function Workspace({
     <>
       <header className={s.header}>
         <div className={s.brand}>
-          <img src="/spirit.svg" alt="" width="34" height="34" />
+          <img src={spirit} alt="" width="34" height="34" />
           <span>Forge Spirits</span>
         </div>
         {!demo &&

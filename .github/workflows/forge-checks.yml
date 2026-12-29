@@ -13,7 +13,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      kind: ${{ steps.scope.outputs.kind }}
+      base: ${{ steps.scope.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          kind=$(sh scripts/panel-scope.sh "$BASE")
+          if [[ "$BRANCH" == release-panel-* && "$kind" != panel ]]; then
+            echo "A standalone panel release must only change frontend/"
+            exit 1
+          fi
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "base=$(git merge-base "$BASE" HEAD)" >> "$GITHUB_OUTPUT"
+
+  panel:
+    needs: scope
+    if: needs.scope.outputs.kind == 'panel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check standalone panel and package the API build
+        env:
+          BASE: ${{ needs.scope.outputs.base }}
+        run: |
+          python3 -IB -m unittest discover -s scripts -p 'test_panel.py'
+          python3 -IB scripts/panel.py build "$RUNNER_TEMP/panel.zip" --version 0.0.0 --backend "$BASE"
+      - name: Check schema, browser scenarios and production dependencies
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run generate
+          git diff --exit-code -- src/schema.ts
+          npm test
+          npx --no-install playwright install --with-deps chromium
+          npm run e2e -- --workers=2
+          npm audit --omit=dev --audit-level=high
+
   verify:
+    needs: scope
+    if: needs.scope.outputs.kind == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -128,6 +184,8 @@ jobs:
             --govulncheck "$(go env GOPATH)/bin/govulncheck"
 
   browser:
+    needs: scope
+    if: needs.scope.outputs.kind == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

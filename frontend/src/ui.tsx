@@ -1,3 +1,4 @@
+import spirit from './spirit.svg?no-inline'
 import { useEffect, useRef, type ReactNode } from 'react'
 import {
   AlertCircle,
@@ -60,7 +61,7 @@ export function Spirit({ id, size = 26 }: { id: string; size?: number }) {
       alt=""
       width={size}
       height={size}
-      src="/spirit.svg"
+      src={spirit}
       style={{ filter: 'hue-rotate(' + hue + 'deg)' }}
     />
   )

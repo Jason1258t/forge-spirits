@@ -8,7 +8,7 @@
 
 **[Управление через VPS](deploy/linux/viewer/README.md)** · Вход оператора с компьютера или телефона без Tailscale на клиенте. Браузер получает панель, API и события с одного HTTPS-адреса. Для проверки результатов до доставки доступны [критерии TSV и JSON](worker/contractor.md#предметные-критерии-до-доставки).
 
-[Карта архитектуры](docs/architecture-audit-1.0.md) · [История подготовки выпуска](docs/release-readiness.md) · [Новый профиль Linux](deploy/linux/bootstrap.md) · [Испытания двух проектов](docs/iteration-14.md) · [Процедура выпуска](docs/release/README.md)
+[Карта архитектуры](docs/architecture-audit-1.0.md) · [История подготовки выпуска](docs/release-readiness.md) · [Новый профиль Linux](deploy/linux/bootstrap.md) · [Испытания двух проектов](docs/iteration-14.md) · [Полный выпуск](docs/release/README.md) · [Обновление панели без остановки Worker](docs/release/panel.md)
 
 В [полном редакторе](frontend/README.md#полный-редактор-задачи) можно вести план и журнал, собирать задачи в [фичи с общей веткой](docs/iteration-21.md). Для файлов откройте **Исполнители → нужный Worker → Модули Worker → Вложения**. [Модуль](attachments/README.md) включается отдельно. [Аудит 1.0.1](docs/architecture-audit-1.0.1.md) описывает границы хранения, права и восстановление.
 

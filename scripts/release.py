@@ -30,9 +30,7 @@ def regular(path, limit):
     return path
 
 
-def verify_signature(folder, source, public, fingerprint, purpose):
-    raw = regular(folder / "SHA256SUMS", 4096).read_bytes()
-    signature = regular(folder / "SHA256SUMS.sig", 4096).read_bytes()
+def verify_bytes(raw, signature, public, fingerprint, principal, purpose):
     key = regular(public, 4096).read_bytes().strip()
     require(re.fullmatch(rb"ssh-ed25519 [A-Za-z0-9+/=]+( [^\r\n]*)?", key), "expected one Ed25519 public key")
     with tempfile.TemporaryDirectory() as d:
@@ -41,12 +39,18 @@ def verify_signature(folder, source, public, fingerprint, purpose):
         result = subprocess.run(["ssh-keygen", "-lf", str(path / "key"), "-E", "sha256"],
                                 capture_output=True, check=True, timeout=10)
         require(result.stdout.split()[1] == fingerprint.encode(), "unexpected signing key")
-        (path / "signers").write_bytes(PRINCIPAL.encode() + b" " + key + b"\n")
+        (path / "signers").write_bytes(principal.encode() + b" " + key + b"\n")
         (path / "signature").write_bytes(signature)
         result = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(path / "signers"),
-                                 "-I", PRINCIPAL, "-n", f"{PRINCIPAL}-{purpose}", "-s", str(path / "signature")],
+                                 "-I", principal, "-n", f"{principal}-{purpose}", "-s", str(path / "signature")],
                                 input=raw, capture_output=True, timeout=10)
         require(result.returncode == 0, "invalid signature or release purpose")
+
+
+def verify_signature(folder, source, public, fingerprint, purpose):
+    raw = regular(folder / "SHA256SUMS", 4096).read_bytes()
+    signature = regular(folder / "SHA256SUMS.sig", 4096).read_bytes()
+    verify_bytes(raw, signature, public, fingerprint, PRINCIPAL, purpose)
     names = [filename(source, t) for t in TARGETS]
     entries = raw.decode("ascii").splitlines()
     require(len(entries) == len(names), "expected two platform archives")
