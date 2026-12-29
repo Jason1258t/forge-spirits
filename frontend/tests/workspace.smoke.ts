@@ -97,9 +97,11 @@ test('TaskService · полная карточка с материалами, ж
   await expect(field('Критерии приёмки')).toHaveValue(criteria)
   await field('Описание').fill(
     body.repeat(60) +
+      '| Этап | Файл |\n| --- | --- |\n| Схема | `recipe.json` |\n\n' +
       '<script>alert(1)</script> ![трекер](https://example.invalid/x) [код](javascript:alert(1))',
   )
   await button('Предпросмотр Markdown').click()
+  await expect(form.getByRole('table').locator('code')).toHaveText('recipe.json')
   await expect(form.locator('img,script,a')).toHaveCount(0)
   await button('Исполнение').click()
   await field('Тип задачи').selectOption('feature')
@@ -174,6 +176,7 @@ test('TaskService · полная карточка с материалами, ж
   expect(uploads).toEqual([uploads[0], uploads[0]])
   expect(bindings).toEqual([bindings[0], bindings[0]])
   const article = page.getByRole('article')
+  await expect(article.getByRole('table').locator('code')).toHaveText('recipe.json')
   await expect(article).toContainText('Чек-лист · 1 из 120')
   const event = page.waitForEvent('download')
   await button('Скачать stand.log').click()

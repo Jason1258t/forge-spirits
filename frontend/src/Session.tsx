@@ -111,11 +111,7 @@ const Row = memo(function Row({ line: l, w, name }: { line: Line; w: string; nam
             {l.phase === 'streaming' && <small>Печатает…</small>}
             {time}
           </div>
-          {agent && l.phase === 'complete' && /[\n*`#\[]/.test(l.text) ? (
-            <TaskText text={l.text} />
-          ) : (
-            <div>{l.text}</div>
-          )}
+          {agent && l.phase === 'complete' ? <TaskText text={l.text} /> : <div>{l.text}</div>}
         </div>
       )}
     </li>

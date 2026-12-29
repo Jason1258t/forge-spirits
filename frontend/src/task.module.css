@@ -148,6 +148,8 @@ dialog:has(.editor[data-full='true']) {
   overflow: auto;
 }
 .markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
   white-space: normal;
   line-height: 1.75;
 }
@@ -184,6 +186,43 @@ dialog:has(.editor[data-full='true']) {
   margin-inline: 0;
   padding-left: 14px;
   border-left: 3px solid var(--iris);
+}
+.markdown input[type='checkbox'] {
+  width: auto;
+  accent-color: var(--iris);
+}
+.tableScroll {
+  container-type: inline-size;
+  overflow-x: auto;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.tableScroll table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  text-align: left;
+}
+.tableScroll :is(th, td) {
+  padding: 8px 12px;
+  max-width: clamp(25ch, 55cqi, 56ch);
+  vertical-align: top;
+}
+.tableScroll th {
+  background: #222640;
+  color: var(--ink);
+  text-align: inherit;
+}
+.tableScroll td {
+  border-top: 1px solid var(--edge);
+}
+.tableScroll :is(th, td) + :is(th, td) {
+  border-left: 1px solid var(--edge);
+}
+.tableScroll tbody tr:hover {
+  background: #ffffff06;
 }
 .markdown a,
 .detail a {

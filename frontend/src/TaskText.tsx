@@ -1,30 +1,13 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Bold, Code, Italic, List, Eye, Pencil } from 'lucide-react'
-import { safeURL } from './taskWorkspace'
 import c from './task.module.css'
 
-const Markdown = lazy(() => import('react-markdown'))
+const Markdown = lazy(() => import('./Markdown'))
 export function TaskText({ text }: { text: string }) {
   return (
     <div className={c.markdown}>
       <Suspense fallback={<small>Загрузка текста…</small>}>
-        <Markdown
-          skipHtml
-          disallowedElements={['img']}
-          urlTransform={(url) => safeURL(url)}
-          components={{
-            a: ({ href, children }) =>
-              href ? (
-                <a href={href} target="_blank" rel="noopener noreferrer">
-                  {children}
-                </a>
-              ) : (
-                <>{children}</>
-              ),
-          }}
-        >
-          {text}
-        </Markdown>
+        <Markdown text={text} />
       </Suspense>
     </div>
   )

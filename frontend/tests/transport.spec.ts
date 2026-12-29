@@ -265,6 +265,55 @@ test('first task · Worker projection arrives after project event, then report a
   expect((await download).suggestedFilename()).toBe('fixture.json')
 })
 
+test('архив сессии · таблица GFM с кодом и локальной прокруткой', async ({ page }) => {
+  await mock(page)
+  const attempt = { ...fixture.Attempt, status: 'completed' }
+  await page.route('**/tasks/t7/attempts', (r) =>
+    r.fulfill({ json: { ...fixture.AttemptPage, items: [attempt] } }),
+  )
+  await page.route('**/workers/w1/attempts/a1', (r) => r.fulfill({ json: attempt }))
+  const text = [
+    'Выбранные операции',
+    '',
+    '| Row | State (k,p,g,s,r,m,b) | Code | Reasoning |',
+    '|---:|---|---|---|',
+    '| 1 | (0,0,0,0,4,1,0) | `wait` | **Нет** спроса |',
+    '| 2 | (1,1,4,1,4,1,0) | `kitchen_stock` | [Спрос](https://example.org) \\| запас |',
+    '',
+    '```',
+    '| A | B |',
+    '|---|---|',
+    '```',
+  ].join('\n')
+  await page.route('**/workers/w1/sessions/s1', (r) =>
+    r.fulfill({
+      json: { ...fixture.Session, lines: [{ ...fixture.Session.lines[0], kind: 'message', text }] },
+    }),
+  )
+  await page.goto(host)
+  await expect(page.getByText('Архив сессии')).toBeVisible()
+  const log = page.getByRole('list', { name: 'Транскрипт' })
+  const table = log.getByRole('table')
+  await expect(table.getByRole('columnheader')).toHaveText([
+    'Row',
+    'State (k,p,g,s,r,m,b)',
+    'Code',
+    'Reasoning',
+  ])
+  await expect(table.getByRole('cell')).toHaveCount(8)
+  await expect(table.locator('code')).toHaveText(['wait', 'kitchen_stock'])
+  await expect(table.locator('strong')).toHaveText('Нет')
+  await expect(table.getByRole('link')).toHaveAttribute('href', 'https://example.org/')
+  await expect(table.getByRole('cell').last()).toHaveText('Спрос | запас')
+  await expect(log.locator('pre code')).toContainText('|---|---|')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.getByRole('button', { name: /t7 Мобильная вёрстка/ }).click()
+  await expect(table).toBeVisible()
+  const scroll = log.getByRole('region', { name: 'Таблица' })
+  await expect.poll(() => scroll.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+  expect(await log.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+})
+
 test('report · local and terminal receipts cannot confirm external actions', async ({ page }) => {
   await mock(page)
   const attempt = { ...fixture.Attempt, status: 'completed', reportId: 'r1' }
