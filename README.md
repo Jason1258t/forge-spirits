@@ -2,9 +2,9 @@
 
 Локальная среда разработки с очередью задач, изолированными исполнителями и отдельной приёмкой результатов. Worker можно запускать без сайта. Панель получает карточки через TaskService, управление через Backend и сводные данные подключённых модулей.
 
-**[Forge Spirits 1.1.7](https://github.com/Jason1258t/forge-spirits/releases/tag/v1.1.7)** · Linux amd64 и macOS arm64 · [Быстрый старт](https://forge-spirits.talentedhost65.chatgpt.site/get-started/) · [Лендинг](https://forge-spirits.talentedhost65.chatgpt.site/)
+**[Forge Spirits 1.1.8](https://github.com/Jason1258t/forge-spirits/releases/tag/v1.1.8)** · Linux amd64 и macOS arm64 · [Быстрый старт](https://forge-spirits.talentedhost65.chatgpt.site/get-started/) · [Лендинг](https://forge-spirits.talentedhost65.chatgpt.site/)
 
-Скачайте архив своей платформы, [список сумм](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.7/SHA256SUMS) и [подпись](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.7/SHA256SUMS.sig). Перед запуском [проверьте комплект](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.7/VERIFY.md). Имя архива содержит слово preview для совместимости с форматом упаковки. Для версии 1.1.7 проверяйте подпись с назначением `release`. При переходе с [OCW](docs/ocw-transition.md) создайте отдельный профиль. [Что изменилось и как обновиться](docs/release/1.1.7.md).
+Скачайте архив своей платформы, [список сумм](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.8/SHA256SUMS) и [подпись](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.8/SHA256SUMS.sig). Перед запуском [проверьте комплект](https://github.com/Jason1258t/forge-spirits/releases/download/v1.1.8/VERIFY.md). Имя архива содержит слово preview для совместимости с форматом упаковки. Для версии 1.1.8 проверяйте подпись с назначением `release`. При переходе с [OCW](docs/ocw-transition.md) создайте отдельный профиль. [Что изменилось и как обновиться](docs/release/1.1.8.md).
 
 **[Управление через VPS](deploy/linux/viewer/README.md)** · Вход оператора с компьютера или телефона без Tailscale на клиенте. Браузер получает панель, API и события с одного HTTPS-адреса. Для проверки результатов до доставки доступны [критерии TSV и JSON](worker/contractor.md#предметные-критерии-до-доставки).
 
@@ -31,7 +31,7 @@ forge-spirits config doctor
 
 Для домашнего Linux-сервера есть [профиль systemd и Xray](deploy/linux/README.md). [Шлюз](gateway/EGRESS.md) выбирает выход по адресу конкретного подключения. В разделе «Подключения» [матрица](gateway/MATRIX.md) показывает совместимость, свежесть каталога и результаты вызовов по CLI. [Отдел исследований](research/README.md) подбирает источники через [общий модуль поиска](search/README.md).
 
-[Подключение репозитория из кабинета](deploy/linux/README.md#репозитории-из-кабинета) позволяет выбрать ветку, среду OpenCode, маршрут модели и правила приёмки. Настройки среды можно менять, пока проект свободен. По умолчанию результат поступает в локальную ветку work. Для приватного репозитория и доставки нескольких задач в один PR настройте [доступ GitHub](deploy/linux/README.md#github-и-удалённая-доставка). См. [проверки девятой итерации](docs/iteration-9.md) и [процедуру выпуска 1.1.7](docs/release/README.md).
+[Подключение репозитория из кабинета](deploy/linux/README.md#репозитории-из-кабинета) позволяет выбрать ветку, среду OpenCode, маршрут модели и правила приёмки. Настройки среды можно менять, пока проект свободен. По умолчанию результат поступает в локальную ветку work. Для приватного репозитория и доставки нескольких задач в один PR настройте [доступ GitHub](deploy/linux/README.md#github-и-удалённая-доставка). См. [проверки девятой итерации](docs/iteration-9.md) и [процедуру выпуска 1.1.8](docs/release/README.md).
 
 ### Проверить библиотеку в браузере
 
