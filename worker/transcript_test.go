@@ -94,7 +94,39 @@ func TestTranscriptBoundaries(t *testing.T) {
 	stream.finish()
 	_, lines, err = w.ports.Sessions.Tail(t.Context(), "site", a.SessionID, 100)
 	must(t, err)
-	if len(lines) != 2 || lines[1].Text != "one" || adapter.calls != 1 || !stream.gap.Load() {
-		t.Fatal("expected uncertain write without retry")
+	if len(lines) != 2 || lines[1].Text != "one" || adapter.calls != 1 || stream.gap.Load() || !stream.updated.Load() {
+		t.Fatal("expected lost acknowledgement to be reconciled without a second write")
+	}
+}
+
+type failedTranscriptWrite struct {
+	st.SessionStorage
+	calls int
+}
+
+func (s *failedTranscriptWrite) Upsert(ctx context.Context, line st.Line) error {
+	s.calls++
+	if line.EventID == "agent-10" {
+		return context.DeadlineExceeded
+	}
+	return s.SessionStorage.Upsert(ctx, line)
+}
+
+func TestTranscriptContinuesAfterDroppedWrite(t *testing.T) {
+	w, err := Open(t.Context(), demoFixture(t, t.TempDir()), Ports{})
+	must(t, err)
+	defer w.Close()
+	a := &attempt{Claim: ts.Claim{Key: ts.Key{ProjectID: "site"}, AttemptID: "a", WorkerID: "home"}, Started: time.Now().UTC(), Git: &gitJob{}}
+	a.SessionID = a.sessionID()
+	must(t, a.prepare(t.Context(), w))
+	store := &failedTranscriptWrite{SessionStorage: w.ports.Sessions}
+	stream := a.transcript(store, nil)
+	stream.put("OpenCode", "s", "a", "tool", "read", "complete")
+	stream.put("OpenCode", "s", "b", "message", "continued", "complete")
+	stream.finish()
+	_, lines, err := store.Tail(t.Context(), "site", a.SessionID, 100)
+	must(t, err)
+	if !stream.gap.Load() || !stream.updated.Load() || len(lines) != 2 || lines[1].Text != "continued" || lines[1].Position != 11 || store.calls != 2 {
+		t.Fatal("missing write must leave a warning and permit subsequent events", store.calls, len(lines))
 	}
 }

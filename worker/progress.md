@@ -38,6 +38,8 @@ Runner передаёт одноразовое значение в `FS_PREFLIGHT
 
 Для этапов Runner передаёт код, Worker отмечает время. Журнал сохраняет прежние `start` и `end` для расчёта длительности. Начало и итог в SessionStorage имеют разные идентификаторы. При потере ответа на начальную запись Worker сверяет строку с ожидаемой до запуска.
 
+Если хранилище не подтвердило запись события, Worker один раз сверяет идентификаторы, позицию, время, ревизию и содержимое с сохранённой строкой. При расхождении в ленте остаётся предупреждение. Следующие события обрабатываются независимо, без повтора запуска или вызова инструмента.
+
 В режиме trusted при прямом запуске forge-harness Worker разбирает JSONL исполнителя. OpenCode передаёт текст и состояние инструмента по частям с отдельными ID. Снимок с тем же ID обновляет прежнюю строку. Codex передаёт сообщения и события команд, Claude Code — блоки ответа и вызовы, DeepSeek — итоговый текст. Частота обновлений зависит от CLI. Старые попытки сохраняют прежние позиции и состав истории.
 
 В SessionStorage попадают только разрешённые поля, в том числе текст ответа. Он может содержать сведения из проекта. Доступ к сессии выдавайте отдельно. Значения из envAllow и известные признаки секретов приводят к скрытию сообщения целиком. Фильтр не распознаёт любой секрет. Аргументы и вывод инструментов, внутренние рассуждения, stderr, исходные JSON и системные инструкции не пересылаются. Название инструмента проходит через фиксированный список в Worker и Backend. Сообщения ограничены 8192 байтами, длинные ответы отмечены многоточием. Лимит на попытку составляет 500 блоков и 1 МиБ текста. Переполнение очереди или ошибка сохранения отмечаются в сессии и не вызывают повторного запуска.
@@ -51,7 +53,7 @@ Supervisor забирает промежуточные события этапо
 Из корня репозитория выполните команды. Для прогона с Chromium нужны [зависимости стенда](../integration/README.md) и путь к локальному nats-server в `FS_TEST_NATS_SERVER`.
 
 ```sh
-(cd worker && GOMAXPROCS=2 go test -race -count=1 -run '^TestProgress|TestNativeTranscript|TestTranscriptBoundaries|TestSessionDelta|TestHarnessLimitAfterEffect|TestLimitInterruptedSQLite' . ./internal/runner ./internal/bridge)
+(cd worker && GOMAXPROCS=2 go test -race -count=1 -run '^TestProgress|TestNativeTranscript|TestTranscriptBoundaries|TestTranscriptContinues|TestSessionDelta|TestHarnessLimitAfterEffect|TestLimitInterruptedSQLite' . ./internal/runner ./internal/bridge)
 FS_TEST_PRIVATE_LIBRARY=1 ./integration/project.sh
 FS_TEST_PROGRESS=1 ./integration/project.sh
 ```
