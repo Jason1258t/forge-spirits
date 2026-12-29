@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -103,9 +104,49 @@ func TestAnalyticsWarning(t *testing.T) {
 				s.enqueue(o)
 			}
 			s.finish()
+			code := map[string]string{"unavailable": "open", "rejected": "invalid", "full": "buffer", "export": "export"}[reason]
+			if st, err := os.Stat(summary + "." + code + ".incomplete"); err != nil || st.Mode() != 0600 || st.Size() != 0 {
+				t.Fatal("missing private reason", code, err)
+			}
 			if _, err := os.Stat(summary + ".incomplete"); err != nil {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestObservationLostAcknowledgement(t *testing.T) {
+	db, err := analytics.Open(filepath.Join(t.TempDir(), "stats.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	req := analytics.Event{ID: "req-r", RequestID: "r", Origin: "live", Kind: "request", Model: "model", Harness: "opencode"}
+	call := req
+	call.Kind, call.ID, call.CallID, call.Outcome = "call", "call-c", "c", "success"
+	tries := 0
+	code := recordObservation(func(ctx context.Context, events ...analytics.Event) error {
+		tries++
+		if err := db.RecordBatch(ctx, events...); err != nil {
+			return err
+		}
+		if tries == 1 {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}, req, call)
+	if n, err := db.Pending(t.Context()); err != nil || n != 2 || code != "" || tries != 2 {
+		t.Fatal(n, err, code, tries)
+	}
+	for _, test := range []struct {
+		err      error
+		code     string
+		attempts int
+	}{{context.DeadlineExceeded, "deadline", 2}, {analytics.ErrFull, "rejected", 1}, {analytics.ErrConflict, "conflict", 1}, {os.ErrPermission, "write", 1}} {
+		tries = 0
+		code = recordObservation(func(context.Context, ...analytics.Event) error { tries++; return test.err }, req, call)
+		if code != test.code || tries != test.attempts {
+			t.Fatal(code, tries)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -37,8 +38,17 @@ func (s *observations) gap(reason string) {
 			if err := snapshot.MarkIncomplete(s.summary); err != nil {
 				fmt.Fprintln(os.Stderr, "analytics warning not saved")
 			}
+			// Stderr is intentionally disconnected in the runner. Preserve
+			// the first occurrence of each fixed code, even for an older
+			// snapshot with a sticky marker. Never persist raw sink errors.
+			switch reason {
+			case "open", "write", "deadline", "invalid", "conflict", "rejected", "export", "late", "buffer", "flush":
+				if err := snapshot.MarkIncomplete(s.summary + "." + reason); err != nil {
+					fmt.Fprintln(os.Stderr, "analytics reason not saved")
+				}
+			}
 		}
-		fmt.Fprintln(os.Stderr, reason)
+		fmt.Fprintln(os.Stderr, "analytics gap:", reason)
 	}()
 }
 
@@ -59,7 +69,7 @@ func startAnalytics(path, summary, origin, harness, model string) *observations 
 		defer close(s.done)
 		db, err := analytics.Open(path)
 		if err != nil {
-			s.gap("analytics unavailable")
+			s.gap("open")
 			return
 		}
 		defer db.Close()
@@ -72,18 +82,15 @@ func startAnalytics(path, summary, origin, harness, model string) *observations 
 			call.ID, call.Kind, call.Model = "call-"+o.CallID, "call", o.Model
 			call.CallID, call.Outcome = o.CallID, o.Outcome
 			call.TTFTMs, call.OutputTokens = o.TTFTMs, o.OutputTokens
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			err = db.RecordBatch(ctx, request, call)
-			cancel()
-			if err != nil {
-				s.gap("analytics call not saved")
+			if code := recordObservation(db.RecordBatch, request, call); code != "" {
+				s.gap(code)
 			}
 		}
 		if summary != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			if err := db.Export(ctx, summary); err != nil {
-				s.gap("analytics export failed")
+				s.gap("export")
 			}
 		}
 	}()
@@ -97,15 +104,15 @@ func (s *observations) enqueue(o gateway.Observation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.queue == nil {
-		s.gap("analytics observation after shutdown")
+		s.gap("late")
 		return
 	}
 	select {
 	case <-s.done:
-		s.gap("analytics unavailable")
+		s.gap("open")
 	case s.queue <- o:
 	default:
-		s.gap("analytics buffer full")
+		s.gap("buffer")
 	}
 }
 
@@ -128,7 +135,7 @@ func (s *observations) finish() {
 	select {
 	case <-s.done:
 	case <-time.After(wait):
-		s.gap("analytics flush timed out")
+		s.gap("flush")
 	}
 	if s.missed.Load() {
 		select {
@@ -136,4 +143,29 @@ func (s *observations) finish() {
 		case <-time.After(time.Until(deadline)):
 		}
 	}
+}
+
+// RecordBatch verifies both IDs and payloads atomically and reuses their original
+// timestamps. A deadline can race a successful commit. Reconcile once through
+// that same idempotent operation, without reissuing any model call.
+func recordObservation(record func(context.Context, ...analytics.Event) error, request, call analytics.Event) string {
+	for range 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err := record(ctx, request, call)
+		expired := errors.Is(err, context.DeadlineExceeded) || ctx.Err() == context.DeadlineExceeded
+		cancel()
+		switch {
+		case err == nil:
+			return ""
+		case errors.Is(err, analytics.ErrFull):
+			return "rejected"
+		case errors.Is(err, analytics.ErrInvalid):
+			return "invalid"
+		case errors.Is(err, analytics.ErrConflict):
+			return "conflict"
+		case !expired:
+			return "write"
+		}
+	}
+	return "deadline"
 }
