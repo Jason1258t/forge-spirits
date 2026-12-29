@@ -50,18 +50,43 @@ func (a *attempt) transcript(store st.SessionStorage, env []string) *transcript 
 				t.gap.Store(true)
 				return
 			}
-			op, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			op, cancel := context.WithTimeout(ctx, 2*time.Second)
 			err := store.Upsert(op, line)
 			cancel()
-			if err != nil {
-				// A lost acknowledgement is not permission to replay the CLI.
+			if err != nil && !transcriptSaved(ctx, store, line) {
+				// Later events have independent identities. Keep consuming even
+				// if this line could not be confirmed, without replaying it.
 				t.gap.Store(true)
-				return
+				continue
 			}
 			t.updated.Store(true)
 		}
 	}()
 	return t
+}
+
+// A timeout may race a committed Upsert. The transcript has at most 500
+// rows, so one bounded tail covers it and the contractor progress events.
+func transcriptSaved(parent context.Context, store st.SessionStorage, want st.Line) bool {
+	ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
+	defer cancel()
+	session, lines, err := store.Tail(ctx, want.ProjectID, want.SessionID, 1001)
+	if err != nil || session.SessionID != want.SessionID || session.ProjectID != want.ProjectID ||
+		session.WorkerID != want.WorkerID || session.AttemptID != want.AttemptID {
+		return false
+	}
+	for _, line := range lines {
+		if line.EventID != want.EventID {
+			continue
+		}
+		// Storage timestamps may be decoded in a different location.
+		if !line.At.Equal(want.At) {
+			return false
+		}
+		line.At = want.At
+		return line == want
+	}
+	return false
 }
 
 func (t *transcript) Write(p []byte) (int, error) {
