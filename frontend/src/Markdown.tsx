@@ -1,14 +1,11 @@
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { StaticMarkdown } from 'cm-live-markdown/static'
 import { safeURL } from './taskWorkspace'
 import c from './task.module.css'
 
 export default function Markdown({ text }: { text: string }) {
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      skipHtml
-      disallowedElements={['img']}
+    <StaticMarkdown
+      value={text}
       urlTransform={(url) => safeURL(url)}
       components={{
         a: ({ href, children }) =>
@@ -25,8 +22,6 @@ export default function Markdown({ text }: { text: string }) {
           </div>
         ),
       }}
-    >
-      {text}
-    </ReactMarkdown>
+    />
   )
 }
