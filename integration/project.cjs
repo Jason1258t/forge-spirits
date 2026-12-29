@@ -200,15 +200,18 @@ envAllow: [FS_FIX, FS_FIX_BASE_URL]
     let attempt
     let observed
     if (process.env.FS_TEST_PROGRESS === '1') {
-      // Drop only Worker events after the harness stage has been observed.
+      // Drop only Worker events after a real CLI message has reached the panel.
       const snapshot = () => get('/workers/home/snapshot')
       await expect.poll(async () => {
         const { items } = await get(tasks + '/' + task.taskId + '/attempts')
         const id = items[0]?.sessionIds?.[0]
         if (!id) return false
         observed = await get('/workers/home/sessions/' + id)
-        return observed.lines.at(-1)?.eventId === 'harness'
+        return observed.lines.some(l => l.kind === 'message' && l.text === 'Creating fixture')
       }, { timeout: 15000, intervals: [100] }).toBe(true)
+      await page.getByRole('button', { name: /Живая сессия/ }).click()
+      await expect(page.getByLabel('Транскрипт')).toContainText('Creating fixture')
+      assert.equal((await get(tasks + '/' + task.taskId + '/attempts')).items[0].status, 'running')
       fs.writeFileSync(dir + '/disconnect', '')
       try {
         await expect.poll(async () => {
@@ -270,10 +273,29 @@ envAllow: [FS_FIX, FS_FIX_BASE_URL]
       const session = await get('/workers/home/sessions/' + observed.sessionId)
       assert.equal(session.resumable, false)
       assert.deepEqual(session.lines.slice(0, observed.lines.length), observed.lines)
-      assert.deepEqual(session.lines.map(l => l.eventId),
+      assert.deepEqual(session.lines.filter(l => l.kind === 'status').map(l => l.eventId),
         ['allocated', 'checkout', 'harness', 'package', 'verify', 'result'])
       assert.ok(!JSON.stringify(session).includes(process.env.FS_FIX))
       console.log('PASS Git progress recovered after WSS loss with stable timestamps')
+    }
+    const transcript = await get('/workers/home/sessions/' + attempt.sessionIds[0])
+    assert.deepEqual(
+      transcript.lines.filter(l => l.kind === 'message').map(l => l.text),
+      ['Creating fixture', 'LOCAL_OK'],
+    )
+    assert.deepEqual(
+      transcript.lines.filter(l => l.kind === 'tool').map(l => [l.text, l.phase]),
+      [['write', 'complete']],
+    )
+    assert.ok(!JSON.stringify(transcript).includes('ACCEPT'))
+    if (observed) {
+      await expect(page.getByLabel('Транскрипт')).toContainText('LOCAL_OK')
+      await expect(page.getByLabel('Транскрипт')).toContainText('Инструмент write')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(page.getByLabel('Транскрипт')).toContainText('LOCAL_OK')
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      console.log('PASS live OpenCode message and recovered transcript in Chromium')
     }
     const report = await get('/workers/home/reports/' + attempt.reportId)
     assert.equal(report.verification, 'passed', report.summary)

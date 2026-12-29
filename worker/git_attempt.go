@@ -29,9 +29,10 @@ type gitJob struct {
 }
 
 type process struct {
-	progress chan observation
-	cancel   context.CancelFunc
-	done     chan runner.Result
+	progress   chan observation
+	transcript *transcript
+	cancel     context.CancelFunc
+	done       chan runner.Result
 }
 
 func (s *Supervisor) launch(ctx context.Context, w *Worker, a *attempt, grant t.Grant, p runner.Profile) error {
@@ -75,6 +76,7 @@ func (s *Supervisor) launch(ctx context.Context, w *Worker, a *attempt, grant t.
 		guard.Remove(a.Workspace)
 		return a.hold(w)
 	}
+	a.Git.Progress.Transcript = p.HasTranscript()
 	a.Git.Guard = guard
 	a.Git.Fence = grant.Fence
 	a.Stage = "running"
@@ -86,6 +88,10 @@ func (s *Supervisor) launch(ctx context.Context, w *Worker, a *attempt, grant t.
 	op = runner.WithProcessJournal(op, a.Workspace, guard, write)
 	job := &process{cancel: cancel, done: make(chan runner.Result, 1), progress: make(chan observation, runner.StageCount)}
 	op = runner.WithProgress(op, job.observe)
+	if a.Git.Progress.Transcript {
+		job.transcript = a.transcript(w.ports.Sessions, p.EnvAllow)
+		op = runner.WithTranscript(op, job.transcript)
+	}
 	s.jobs[a.Claim.AttemptID] = job
 	root := a.Workspace
 	kept := make(chan bool, 1)
@@ -121,6 +127,9 @@ func (s *Supervisor) launch(ctx context.Context, w *Worker, a *attempt, grant t.
 			return p.Execute(ctx, root, []byte(prompt), criteria...)
 		})
 		cancel()
+		if job.transcript != nil {
+			job.transcript.finish()
+		}
 		if !<-kept {
 			result.Reason = "lease_lost"
 		}

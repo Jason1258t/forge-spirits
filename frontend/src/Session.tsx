@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './api'
+import { TaskText } from './TaskText'
 import { merge, normalize, tokens, useStream } from './stream'
 import { active, clock, Connection, ErrorBox, Loading, phases, Spirit } from './ui'
 import type { Attempt, Line, S } from './types'
@@ -29,11 +30,11 @@ const Row = memo(function Row({ line: l, w, name }: { line: Line; w: string; nam
     agent = l.kind === 'message',
     failed = l.phase === 'failed' || l.kind === 'error'
   const Icon =
-    verb === 'Чтение'
+    verb === 'Чтение' || verb === 'read'
       ? FileCode2
-      : verb === 'Изменение'
+      : verb === 'Изменение' || verb === 'edit'
         ? FilePenLine
-        : verb === 'Создание'
+        : verb === 'Создание' || verb === 'write'
           ? FilePlus2
           : Terminal
   return (
@@ -45,7 +46,27 @@ const Row = memo(function Row({ line: l, w, name }: { line: Line; w: string; nam
           <i data-color={failed ? 'red' : l.phase === 'streaming' ? 'orange' : 'muted'} />
         )}
       </span>
-      {tool ? (
+      {l.kind === 'status' && !failed ? (
+        <div className={s.stage}>
+          <span>{l.text}</span>
+          {time}
+        </div>
+      ) : tool && !rest.length && l.agent ? (
+        <div className={s.toolCall}>
+          <Icon size={16} />
+          <span className={s.command}>
+            Инструмент <code>{head}</code>
+          </span>
+          {failed ? (
+            <span data-color="red">Ошибка</span>
+          ) : l.phase === 'complete' ? (
+            <Check size={16} aria-label="Выполнено" data-color="green" />
+          ) : (
+            <small>Вызван</small>
+          )}
+          {time}
+        </div>
+      ) : tool ? (
         <details className={s.tool}>
           <summary>
             <ChevronRight size={14} />
@@ -90,7 +111,11 @@ const Row = memo(function Row({ line: l, w, name }: { line: Line; w: string; nam
             {l.phase === 'streaming' && <small>Печатает…</small>}
             {time}
           </div>
-          <div>{l.text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</div>
+          {agent && l.phase === 'complete' && /[\n*`#\[]/.test(l.text) ? (
+            <TaskText text={l.text} />
+          ) : (
+            <div>{l.text}</div>
+          )}
         </div>
       )}
     </li>
@@ -268,6 +293,11 @@ function Transcript({
           </button>
         </div>
       )}
+      {!live &&
+        session.lines.some((l) => l.eventId === 'harness') &&
+        !session.lines.some((l) => l.kind === 'message' || l.kind === 'tool') && (
+          <small>Для этой попытки сохранены только этапы выполнения.</small>
+        )}
       {(session.truncated || restored) && (
         <small role="status">
           {restored && 'Поток восстановлен. '}

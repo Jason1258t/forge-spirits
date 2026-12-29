@@ -87,7 +87,14 @@ func (w *Worker) session(ctx context.Context, a historyRef) (Object, error) {
 	}
 	lines := []Object{}
 	for _, l := range tail[max(0, len(tail)-1000):] {
-		lines = append(lines, Object{"eventId": l.EventID, "position": fmt.Sprint(l.Position), "revision": fmt.Sprint(l.Revision), "at": l.At, "kind": l.Kind, "text": l.Text, "phase": l.Phase, "inputTokens": l.InputTokens, "outputTokens": l.OutputTokens})
+		line := Object{"eventId": l.EventID, "position": fmt.Sprint(l.Position), "revision": fmt.Sprint(l.Revision), "at": l.At, "kind": l.Kind, "text": l.Text, "phase": l.Phase, "inputTokens": l.InputTokens, "outputTokens": l.OutputTokens}
+		if l.Agent != "" {
+			line["agent"] = l.Agent
+		}
+		if l.Model != "" {
+			line["model"] = l.Model
+		}
+		lines = append(lines, line)
 	}
 	return Object{"sessionId": s.SessionID, "attemptId": s.AttemptID, "resumable": s.Resumable, "lines": lines, "truncated": len(tail) > 1000}, nil
 }

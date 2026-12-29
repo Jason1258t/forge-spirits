@@ -288,6 +288,7 @@ func (w *Worker) Close() {
 		if w.fault == nil && a.Git != nil && a.Stage == "running" && result.Reason == "passed" {
 			// A failed checkpoint leaves the prior running intent on disk.
 			// Recovery holds such an attempt rather than relaunching it.
+			job.collect(&a.Git.Progress)
 			_ = a.saveResult(w, result)
 		}
 	}

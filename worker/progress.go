@@ -20,6 +20,8 @@ type observation struct {
 }
 type contractorProgress struct {
 	Stages        [runner.StageCount]time.Time
+	Transcript    bool `json:",omitempty"`
+	TranscriptGap bool `json:",omitempty"`
 	InterruptedAt time.Time
 	Stop          string
 	RetryAfter    time.Time `json:",omitzero"`
@@ -38,6 +40,13 @@ func (job *process) observe(stage runner.Stage) {
 
 func (job *process) collect(p *contractorProgress) bool {
 	changed := false
+	if t := job.transcript; t != nil {
+		changed = t.updated.Swap(false)
+		if !p.TranscriptGap && t.gap.Load() {
+			p.TranscriptGap = true
+			changed = true
+		}
+	}
 	for {
 		select {
 		case o := <-job.progress:
@@ -105,6 +114,15 @@ var stages = [runner.StageCount]struct{ id, text string }{
 	runner.Verify:   {"verify", "Патч применён в отдельной копии. Начат этап проверки."},
 }
 
+// Earlier checkpoints have fixed positions 2..9. Only new harness
+// attempts reserve the interval between launch and package verification.
+func (p contractorProgress) position(pos uint64) uint64 {
+	if p.Transcript && pos >= 5 {
+		return pos + 1000
+	}
+	return pos
+}
+
 // Keep session history and supervisor observations distinct. Every projected
 // line has one stable id, time and position across snapshots and reconnects.
 func (p contractorProgress) merge(tail []st.Line) ([]st.Line, error) {
@@ -124,13 +142,18 @@ func (p contractorProgress) merge(tail []st.Line) ([]st.Line, error) {
 	for i, at := range p.Stages {
 		if !at.IsZero() {
 			stage := stages[i]
-			if err := add(stage.id, uint64(i)+3, at, stage.text, "complete"); err != nil {
+			if err := add(stage.id, p.position(uint64(i)+3), at, stage.text, "complete"); err != nil {
 				return nil, err
 			}
 		}
 	}
+	if p.TranscriptGap && !p.Stages[runner.Harness].IsZero() {
+		if err := add("transcript-gap", 5, p.Stages[runner.Harness], "Часть событий исполнителя не удалось сохранить.", "failed"); err != nil {
+			return nil, err
+		}
+	}
 	if !p.InterruptedAt.IsZero() {
-		if err := add("interrupted", 8, p.InterruptedAt, p.stopText(), "failed"); err != nil {
+		if err := add("interrupted", p.position(8), p.InterruptedAt, p.stopText(), "failed"); err != nil {
 			return nil, err
 		}
 	}
@@ -192,7 +215,7 @@ func (a *attempt) contractorLine(complete bool) st.Line {
 			phase = "failed"
 		}
 	}
-	return st.Line{Event: event, SessionID: a.sessionID(), Agent: "contractor", Phase: phase, Position: position, Revision: 1}
+	return st.Line{Event: event, SessionID: a.sessionID(), Agent: "contractor", Phase: phase, Position: a.Git.Progress.position(position), Revision: 1}
 }
 
 func (a *attempt) recordContractor(ctx context.Context, w *Worker, complete bool) error {

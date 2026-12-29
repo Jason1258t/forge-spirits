@@ -84,8 +84,21 @@ func (j *journal) project(frames []fs.Frame, full bool) {
 		}
 		j.previous[key] = data
 		if f.Type == "session.upsert" && old != nil {
+			// A new message must not replay the entire private history.
+			// Baselines are cleared with the negotiated session capability.
+			var prior struct {
+				Lines []struct{ EventID, Revision string }
+			}
+			json.Unmarshal(old, &prior)
+			revisions := make(map[string]string, len(prior.Lines))
+			for _, line := range prior.Lines {
+				revisions[line.EventID] = line.Revision
+			}
 			s := f.Value.(fs.Object)
 			for _, line := range s["lines"].([]fs.Object) {
+				if revisions[line["eventId"].(string)] == line["revision"] {
+					continue
+				}
 				j.enqueue(fs.Object{"type": "session.line", "sessionId": ids.SessionID, "line": line})
 			}
 		} else {

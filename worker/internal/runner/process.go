@@ -124,7 +124,18 @@ func isolated(dir, home string, argv []string) ([]string, error) {
 	return append(out, argv...), nil
 }
 
-// Limit captured Git output. Harness stdout and stderr never enter the journal.
+type transcriptKey struct{}
+
+// Only the trusted Forge adapter emits native session events. Arbitrary
+// contractors, verification commands and stderr remain disconnected.
+func (p Profile) HasTranscript() bool {
+	return p.Isolation == "trusted" && len(p.Argv) > 0 && filepath.Base(p.Argv[0]) == "forge-harness"
+}
+func WithTranscript(ctx context.Context, w io.Writer) context.Context {
+	return context.WithValue(ctx, transcriptKey{}, w)
+}
+
+// Limit captured Git output.
 type limited struct{ buffer bytes.Buffer }
 
 func (b *limited) Write(p []byte) (int, error) {
@@ -147,6 +158,8 @@ func run(ctx context.Context, dir, home string, argv []string, input []byte, git
 	var out limited
 	if git {
 		cmd.Stdout = &out
+	} else if stream, _ := ctx.Value(transcriptKey{}).(io.Writer); stream != nil && input != nil && filepath.Base(argv[0]) == "forge-harness" {
+		cmd.Stdout = stream
 	} else {
 		cmd.Stdout = io.Discard
 	}

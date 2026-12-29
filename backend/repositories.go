@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 
+	st "forge.local/contracts/storage/v1"
 	ts "forge.local/contracts/taskservice/v1"
 )
 
@@ -108,7 +109,7 @@ func (q *request) repositories() (any, error) {
 	for _, entry := range page["environments"].([]any) {
 		env := entry.(object)
 		id := field(env, "id")
-		if environments[id] != nil || sensitive.MatchString(field(env, "name")) {
+		if environments[id] != nil || st.Sensitive(field(env, "name")) {
 			return nil, ts.ErrUnavailable
 		}
 		environments[id] = env

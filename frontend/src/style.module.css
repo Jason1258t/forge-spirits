@@ -1514,3 +1514,30 @@ dialog > p {
     top: 50px;
   }
 }
+
+.stage,
+.toolCall {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.stage {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.toolCall {
+  color: var(--soft);
+  padding: 8px 12px;
+  background: #191d33;
+  border: 1px solid #2c314c;
+  border-radius: 9px;
+}
+.toolCall > svg:first-child {
+  color: var(--iris);
+}
+.event[data-kind='message'] .say strong {
+  color: #c6bbff;
+}

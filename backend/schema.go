@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 
+	st "forge.local/contracts/storage/v1"
+
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -63,8 +65,6 @@ func decimal(n uint64) string           { return strconv.FormatUint(n, 10) }
 func field(o object, key string) string { s, _ := o[key].(string); return s }
 func number(s string) uint64            { n, _ := strconv.ParseUint(s, 10, 64); return n }
 
-var sensitive = regexp.MustCompile(`(?i)(bearer\s+|basic\s+|(?:secret|password|passwd|authorization|cookie|token|api[_-]?key|credential|signature)["']?\s*[:=]|-----BEGIN .*PRIVATE KEY|://[^/\s]+@|sk-[a-z0-9_-]{12,}|gh[pousr]_[a-z0-9]+|https?://\S+\?)`)
-
 // Never persist tool payloads. Treat suspect free text as a single unit
 // so a partially masked credential cannot survive in a multi-line message.
 func redact(v any) {
@@ -73,7 +73,8 @@ func redact(v any) {
 		for k, x := range o {
 			switch k {
 			case "text", "agent", "model", "name", "version", "detail", "summary", "evidence":
-				if (k == "text" && o["kind"] == "tool") || sensitive.MatchString(field(o, k)) {
+				value := field(o, k)
+				if (k == "text" && o["kind"] == "tool" && st.ToolLabel(value) != value) || st.Sensitive(value) {
 					o[k] = "[redacted]"
 				}
 			default:

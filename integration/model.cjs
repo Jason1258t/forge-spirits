@@ -39,6 +39,10 @@ module.exports = async function model() {
           (m) => m.role === 'tool' && m.tool_call_id === 'change',
         ),
       )
+    if (!edit && process.env.FS_TEST_PROGRESS === '1') {
+      // Keep the attempt running while Chromium checks the first message.
+      await new Promise((resolve) => setTimeout(resolve, 4500))
+    }
     if (!edit && process.env.FS_TEST_LONG === '1') {
       await new Promise((resolve) => setTimeout(resolve, 63000))
       console.log('PASS provider delayed beyond initial 60s lease')

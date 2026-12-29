@@ -406,3 +406,21 @@ func TestSessionNegotiationOnReconnect(t *testing.T) {
 		t.Fatal("capability change requires full snapshot")
 	}
 }
+
+func TestSessionDeltaDoesNotReplayTranscript(t *testing.T) {
+	j := journal{sessions: true}
+	change := func(rev string, full bool) {
+		j.project([]fs.Frame{{Type: "session.upsert", Value: fs.Object{"sessionId": "s", "lines": []fs.Object{
+			{"eventId": "first", "revision": "1"}, {"eventId": "last", "revision": rev},
+		}}}}, full)
+	}
+	change("1", true)
+	if !j.ack(j.seq) {
+		t.Fatal("snapshot ack")
+	}
+	change("2", false)
+	change("2", false)
+	if len(j.pending) != 1 || j.pending[0]["line"].(fs.Object)["eventId"] != "last" {
+		t.Fatal("expected exactly one revision")
+	}
+}
