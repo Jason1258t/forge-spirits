@@ -214,7 +214,6 @@ def switch(args, candidate=None):
             record = json.loads(regular(history / (digest + ".json"), LIMIT).read_bytes())
             require(record["backend"] == backend and record["index"] == sha(record["html"].encode()) == digest,
                     "invalid panel history")
-            check_assets(ui, record)
             return record
 
         if history.parent.exists():
@@ -223,9 +222,11 @@ def switch(args, candidate=None):
             directory(history)
         if current == original:
             active = snapshot(dict(backend=backend, source=backend, version="bundled"), html, assets)
-            check_assets(ui, active)
         else:
             active = lookup(current)
+        # A missing chunk in the active release must not prevent recovery.
+        if args.command != "rollback":
+            check_assets(ui, active)
         if args.command == "status":
             return active
         if candidate:
@@ -234,6 +235,7 @@ def switch(args, candidate=None):
             target = snapshot(meta, files["index.html"], {k: sha(v) for k, v in files.items() if k != "index.html"})
         else:
             target = lookup(args.to)
+            check_assets(ui, target)
             files = {}
         if current == target["index"]:
             return active

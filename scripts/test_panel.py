@@ -92,6 +92,20 @@ class PanelTest(unittest.TestCase):
         self.assertGreater(int((self.ui / "index.html").stat().st_mtime), int(installed.st_mtime))
         self.assertEqual((self.ui / "assets/lazy.js").read_bytes(), b"lazy")
 
+    def test_rollback_from_damaged_assets_only_to_intact_version(self):
+        self.switch()
+        (self.ui / "assets/lazy.js").unlink()
+        self.args.command = "status"
+        with self.assertRaises(FileNotFoundError):
+            panel["switch"](self.args)
+        self.args.command = "rollback"
+        self.args.expect, self.args.to = self.after, self.before
+        self.assertEqual(panel["switch"](self.args)["index"], self.before)
+        self.args.expect, self.args.to = self.before, self.after
+        with self.assertRaises(FileNotFoundError):
+            panel["switch"](self.args)
+        self.assertEqual(sha((self.ui / "index.html").read_bytes()), self.before)
+
     def test_interrupted_switch(self):
         replace = os.replace
 

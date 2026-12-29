@@ -49,7 +49,7 @@ panel_state() {
   python3 -IB scripts/panel.py "$@" --root "$ROOT" --base "$BASE" --pid "$PID"
 }
 panel_http() {
-  curl -fsS --unix-socket /run/forge-spirits-panel.sock http://127.0.0.1:19090/ -o "$1"
+  curl -fsS --unix-socket /run/forge-spirits-panel.sock http://127.0.0.1:19090/ -o "$1" || return 1
   sha256sum "$1" | cut -d' ' -f1
 }
 OLD=$(panel_state status | python3 -c 'import json,sys; print(json.load(sys.stdin)["index"])')
@@ -65,7 +65,7 @@ test "$PID" = "$(systemctl show -p MainPID --value forge-spirits-panel.service)"
 test "$WORKER" = "$(systemctl show -p MainPID --value forge-spirits-worker.service)"
 ```
 
-Откройте рабочий URL через Viewer и проверьте версию в `meta[name=forge-panel]`, загрузку ресурсов и запрос к API. Viewer добавляет сценарий входа в страницу, поэтому побайтовое сравнение выше идёт напрямую через сокет Backend. Сохраните обе суммы индекса. После потери ответа сначала выполните `panel_state status` и сверьте HTTP. Повторная установка уже активной версии не меняет файлы. Устаревший `--expect` блокирует переключение на другую версию.
+Откройте рабочий URL через Viewer и проверьте версию в `meta[name=forge-panel]`, загрузку ресурсов и запрос к API. Viewer добавляет сценарий входа в страницу, поэтому побайтовое сравнение выше идёт напрямую через сокет Backend. Сохраните обе суммы индекса. Если повреждён ресурс активной версии, для отката используйте сохранённые суммы. Установщик сверит все ресурсы целевой версии. После потери ответа сначала выполните `panel_state status` и сверьте HTTP. Повторная установка уже активной версии не меняет файлы. Устаревший `--expect` блокирует переключение на другую версию.
 
 Для отката в том же окружении выполните
 
