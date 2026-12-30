@@ -79,7 +79,7 @@ func (b *bridge) connect(parent context.Context) {
 	}
 	id, epoch, authority := b.w.Identity()
 	initial := state(b.w.Status())
-	hello := &pb.Hello{WorkerId: id, Epoch: epoch, Version: "1.1.11", Capabilities: capabilities, TaskAuthorityId: authority, Initial: initial}
+	hello := &pb.Hello{WorkerId: id, Epoch: epoch, Version: "1.1.13", Capabilities: capabilities, TaskAuthorityId: authority, Initial: initial}
 	if e = stream.Send(&pb.WorkerFrame{Body: &pb.WorkerFrame_Hello{Hello: hello}}); e != nil {
 		return
 	}
