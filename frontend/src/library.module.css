@@ -96,15 +96,15 @@
   height: 41px;
   border-radius: 11px;
   color: var(--iris);
-  background: #302951;
+  background: var(--tint);
 }
 .icon[data-format='anthropic-messages'] {
-  color: #ffac6f;
-  background: #392736;
+  color: var(--warning);
+  background: #fff1e0;
 }
 .icon[data-format='openai-responses'] {
-  color: #84baff;
-  background: #172d50;
+  color: var(--blue);
+  background: #eaf3ff;
 }
 .title {
   flex: 1;
@@ -126,7 +126,7 @@
 }
 .toggle i {
   border-radius: 16px;
-  background: #404462;
+  background: var(--soft);
   position: relative;
   width: 32px;
   height: 18px;
@@ -139,16 +139,16 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #c9cde0;
+  background: var(--panel);
+  transition: left 160ms var(--ease);
 }
 .toggle[aria-checked='true'] {
-  color: var(--fs-mint);
+  color: var(--mint);
 }
 .toggle[aria-checked='true'] i {
-  background: var(--fs-mint);
+  background: var(--mint);
 }
 .toggle[aria-checked='true'] i:before {
-  background: #102539;
   left: 17px;
 }
 .info {
@@ -158,9 +158,9 @@
   font-size: 13px;
   margin: 0;
   padding: 16px;
-  border: 1px solid #252b44;
+  border: 1px solid var(--edge);
   border-radius: 11px;
-  background: #101325;
+  background: var(--bg);
 }
 .info dt {
   color: var(--soft);
@@ -172,7 +172,7 @@
   text-align: right;
 }
 .info code {
-  color: #d8dcf4;
+  color: var(--ink);
 }
 .support h3 {
   margin-bottom: 10px;
@@ -191,8 +191,8 @@
   border-radius: 6px;
   padding: 4px 7px;
   gap: 4px;
-  background: #292745;
-  color: #d4cbff;
+  background: var(--tint);
+  color: var(--iris);
 }
 .actions {
   border-top: 1px solid var(--edge);
@@ -208,20 +208,20 @@
   margin-right: auto;
 }
 .actions button:last-child {
-  color: #ff9398;
+  color: var(--danger);
 }
 .notice,
 .result {
   padding: 12px 14px;
   font-size: 13px;
   border-radius: 9px;
-  background: #1f233d;
+  background: var(--bg);
 }
 .result {
   align-items: flex-start;
 }
 .notice {
-  color: var(--fs-mint);
+  color: var(--mint);
 }
 .empty {
   padding: 55px 20px;
@@ -251,7 +251,7 @@
   border: 1px solid var(--edge);
   border-radius: 9px;
   padding: 10px;
-  background: #0f1223;
+  background: var(--panel);
   width: 100%;
   font-size: 14px;
 }
@@ -322,16 +322,16 @@
   text-align: right;
 }
 .breakdown thead th {
-  background: #111426;
+  background: var(--panel);
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
 }
 .breakdown tbody th {
-  color: #c6bbff;
+  color: var(--iris);
 }
 .breakdown tbody tr:hover {
-  background: #1b1f37;
+  background: var(--hover);
 }
 .legend {
   margin-top: -8px;
@@ -482,8 +482,8 @@
   padding: 6px 12px;
 }
 .sections [aria-pressed='true'] {
-  background: #302951;
-  color: #ded5ff;
+  background: var(--tint);
+  color: var(--iris);
 }
 .chain {
   display: grid;
@@ -503,8 +503,8 @@
   place-items: center;
   width: 25px;
   height: 25px;
-  background: #292745;
-  color: #d4cbff;
+  background: var(--tint);
+  color: var(--iris);
   border-radius: 50%;
   font-size: 12px;
 }
@@ -556,7 +556,7 @@
   vertical-align: top;
 }
 .matrix thead th {
-  background: #101325;
+  background: var(--bg);
   font-weight: 600;
   color: var(--muted);
   text-align: left;
@@ -571,7 +571,7 @@
   border-top: 1px solid var(--edge);
 }
 .matrix tbody th {
-  color: #d4cbff;
+  color: var(--iris);
   font-size: 14px;
 }
 .matrix small,
@@ -597,7 +597,7 @@
 }
 .compatible [data-selected='true'] {
   color: var(--iris);
-  font-weight: 750;
+  font-weight: 650;
 }
 .compatible svg {
   flex-shrink: 0;
@@ -613,7 +613,7 @@
   font-size: 12px;
 }
 .selectedSpeed > small {
-  color: #d4cbff;
+  color: var(--iris);
   font-weight: 700;
 }
 .speedDetails {
@@ -792,14 +792,14 @@
 }
 .columns:first-child {
   color: var(--muted);
-  background: #101325;
+  background: var(--bg);
 }
 .columns:hover:not(:first-child) {
-  background: #1f233d;
+  background: var(--bg);
 }
 .columns > div:first-child strong {
   font-family: var(--mono, monospace);
-  color: #d4cbff;
+  color: var(--iris);
 }
 .columns small.mobileTitle {
   display: none;
@@ -836,7 +836,7 @@
   }
 }
 .matrix .groupTitle th {
-  background: #23243e;
+  background: var(--bg);
   padding: 5px 12px;
 }
 .groupTitle button {

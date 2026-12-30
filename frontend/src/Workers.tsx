@@ -275,7 +275,7 @@ export function WorkerCard({
         )}
       </div>
       <div className={s.sky}>
-        <Spirit id={id} size={66} />
+        <Spirit id={id} size={60} />
       </div>
       <div className={s.between}>
         <h2>{w.name}</h2>

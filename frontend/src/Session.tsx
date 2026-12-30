@@ -43,7 +43,7 @@ const Row = memo(function Row({ line: l, w, name }: { line: Line; w: string; nam
         {agent ? (
           <Spirit id={w} size={24} />
         ) : (
-          <i data-color={failed ? 'red' : l.phase === 'streaming' ? 'orange' : 'muted'} />
+          <i data-color={failed ? 'red' : l.phase === 'streaming' ? 'iris' : 'muted'} />
         )}
       </span>
       {l.kind === 'status' && !failed ? (
@@ -85,7 +85,7 @@ const Row = memo(function Row({ line: l, w, name }: { line: Line; w: string; nam
             ) : l.phase === 'complete' ? (
               <Check size={16} aria-label="Выполнено" data-color="green" />
             ) : (
-              <i className={s.dot} aria-label="Выполняется" data-color="orange" />
+              <i className={s.dot} aria-label="Выполняется" data-color="iris" />
             )}
             {time}
           </summary>
@@ -222,8 +222,10 @@ function Transcript({
       el.scrollTop = el.scrollHeight
     })
     resize.observe(el)
+    // Lazy Markdown changes row heights without resizing the scroll viewport.
+    el.querySelectorAll('[data-kind="message"]').forEach((row) => resize.observe(row))
     return () => resize.disconnect()
-  }, [following, search, link.status])
+  }, [following, search, link.status, last?.eventId])
   function scroll() {
     const el = list.current!
     const end = el.scrollHeight - el.scrollTop - el.clientHeight < 24
@@ -326,7 +328,7 @@ function Transcript({
         </button>
       )}
       <footer className={s.footer}>
-        <span role="status" className={s.flex} data-color={playing ? 'orange' : 'muted'}>
+        <span role="status" className={s.flex} data-color={playing ? 'iris' : 'muted'}>
           {playing && (
             <Suspense fallback={null}>
               <Dots />

@@ -55,7 +55,7 @@ test('TaskService · полная карточка с материалами, ж
   const sky = await page.getByRole('main').evaluate(async (main) => {
     const background = Array.from(main.querySelectorAll('div'))
       .map((el) => getComputedStyle(el).backgroundImage)
-      .find((value) => value.includes('/assets/sky-'))
+      .find((value) => value.includes('/assets/valley-'))
     if (!background) return false
     const image = new Image()
     image.src = background.slice(5, -2)
@@ -63,6 +63,9 @@ test('TaskService · полная карточка с материалами, ж
     return image.naturalWidth > 0
   })
   expect(sky).toBe(true)
+  await page.locator('header img, main img').evaluateAll(async (images) => {
+    await Promise.all(images.map((image) => (image as HTMLImageElement).decode()))
+  })
   await screen(true)
   await page.getByRole('region', { name: 'Модули Worker' }).evaluate((el) => el.scrollIntoView())
   await capture('modules-mobile')

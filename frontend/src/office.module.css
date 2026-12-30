@@ -59,8 +59,8 @@
   padding: 17px 20px;
 }
 .panel h2 span {
-  background: #272941;
-  color: #c7cbea;
+  background: var(--hover);
+  color: var(--muted);
   border-radius: 6px;
   padding: 2px 7px;
   font: 12px var(--mono);
@@ -88,7 +88,7 @@
 .module,
 .route,
 .policy {
-  border-top: 1px solid #2a2f48;
+  border-top: 1px solid var(--edge);
 }
 .table th,
 .table td {
@@ -96,7 +96,7 @@
 }
 .table thead th {
   color: var(--muted);
-  background: #101325;
+  background: var(--bg);
   font-weight: 600;
   font-size: 12px;
 }
@@ -133,13 +133,13 @@
 .module:hover,
 .route:hover,
 .policy:hover {
-  background: #ffffff03;
+  background: var(--hover);
 }
 .status {
   width: fit-content;
   gap: 6px;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 550;
 }
 .module,
 .route,
@@ -194,13 +194,13 @@
   display: inline-block;
   padding: 5px 10px;
   border-radius: 7px;
-  background: #232841;
-  color: #dde2ff;
+  background: var(--bg);
+  color: var(--ink);
   font-size: 12px;
 }
 .path li:first-child {
-  background: #312954;
-  color: #d0c6ff;
+  background: var(--tint);
+  color: var(--iris);
   font-weight: 700;
 }
 .path svg {
@@ -212,9 +212,9 @@
   color: var(--soft);
 }
 .policy code {
-  background: #0e1122;
-  color: #cbd1ed;
-  border: 1px solid #292f4a;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--edge);
 }
 @media (max-width: 1090px) {
   .grid {

@@ -1,4 +1,4 @@
-import spirit from './spirit.svg?no-inline'
+import spirit from './mark.svg?no-inline'
 import { ProjectMenu } from './ProjectMenu'
 import { Repositories } from './Repositories'
 import { Office } from './Office'
@@ -214,48 +214,50 @@ function Workspace({
   return (
     <>
       <header className={s.header}>
-        <div className={s.brand}>
-          <img src={spirit} alt="" width="34" height="34" />
-          <span>Forge Spirits</span>
-        </div>
-        {!demo &&
-        all.length > 0 &&
-        all.every((x) => x.archive) &&
-        (workspace || section === 'office') ? (
-          <ProjectMenu project={project} all={all} select={select} />
-        ) : (
-          project &&
-          (workspace || (!demo && section === 'office')) && (
-            <Select
-              label="Проект"
-              value={p}
-              onChange={select}
-              content={
-                <>
-                  <Layers3 data-color="iris" />
-                  <span>{project.name}</span>
-                </>
-              }
+        <div className={s.context}>
+          <div className={s.brand}>
+            <img src={spirit} alt="" width="30" height="30" />
+            <span>Forge Spirits</span>
+          </div>
+          {!demo &&
+          all.length > 0 &&
+          all.every((x) => x.archive) &&
+          (workspace || section === 'office') ? (
+            <ProjectMenu project={project} all={all} select={select} />
+          ) : (
+            project &&
+            (workspace || (!demo && section === 'office')) && (
+              <Select
+                label="Проект"
+                value={p}
+                onChange={select}
+                content={
+                  <>
+                    <Layers3 data-color="iris" />
+                    <span>{project.name}</span>
+                  </>
+                }
+              >
+                {all.map((x) => (
+                  <option key={x.projectId} value={x.projectId}>
+                    {x.name}
+                  </option>
+                ))}
+              </Select>
+            )
+          )}
+          {!demo && workspace && (
+            <button
+              className={s.repository}
+              aria-label="Репозитории проектов"
+              title="Репозитории проектов"
+              onClick={() => manage(true)}
             >
-              {all.map((x) => (
-                <option key={x.projectId} value={x.projectId}>
-                  {x.name}
-                </option>
-              ))}
-            </Select>
-          )
-        )}
-        {!demo && workspace && (
-          <button
-            className={s.repository}
-            aria-label="Репозитории проектов"
-            title="Репозитории проектов"
-            onClick={() => manage(true)}
-          >
-            <GitFork />
-            <span>Репозитории</span>
-          </button>
-        )}
+              <GitFork />
+              <span>Репозитории</span>
+            </button>
+          )}
+        </div>
         <nav>
           <button
             aria-pressed={section === 'tasks'}
@@ -284,33 +286,34 @@ function Workspace({
             Аналитика
           </button>
         </nav>
-        <span className={s.spacer} />
-        {demo && (
-          <Select
-            label="Сценарий демо"
-            value={scenario}
-            onChange={switchCase}
-            content={
-              <>
-                <FlaskConical />
-                {cases[scenario as keyof typeof cases] ?? 'Демо'}
-              </>
-            }
-          >
-            {Object.entries(cases).map(([v, t]) => (
-              <option key={v} value={v}>
-                {t}
-              </option>
-            ))}
-            <option value="reset">Сбросить демо</option>
-          </Select>
-        )}
-        {workspace && project && (
-          <button aria-label="Новая задача" className={s.primary} onClick={() => form(true)}>
-            <Plus />
-            <span>Новая задача</span>
-          </button>
-        )}
+        <div className={s.controls}>
+          {demo && (
+            <Select
+              label="Сценарий демо"
+              value={scenario}
+              onChange={switchCase}
+              content={
+                <>
+                  <FlaskConical />
+                  {cases[scenario as keyof typeof cases] ?? 'Демо'}
+                </>
+              }
+            >
+              {Object.entries(cases).map(([v, t]) => (
+                <option key={v} value={v}>
+                  {t}
+                </option>
+              ))}
+              <option value="reset">Сбросить демо</option>
+            </Select>
+          )}
+          {workspace && project && (
+            <button aria-label="Новая задача" className={s.primary} onClick={() => form(true)}>
+              <Plus />
+              <span>Новая задача</span>
+            </button>
+          )}
+        </div>
       </header>
       <Pending />
       {section === 'office' ? (

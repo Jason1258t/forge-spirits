@@ -14,13 +14,13 @@
   flex-wrap: wrap;
 }
 .modules svg {
-  color: var(--fs-iris);
+  color: var(--iris);
 }
 .attachment {
   padding: 14px;
-  border: 1px solid #494264;
+  border: 1px solid var(--edge);
   border-radius: 12px;
-  background: #1b1b35;
+  background: var(--bg);
   line-height: 1.55;
 }
 .attachment label {
@@ -34,10 +34,10 @@
   min-width: 0;
   max-width: 100%;
   font-size: 13px;
-  color: var(--fs-ink);
-  background: var(--fs-night);
+  color: var(--ink);
+  background: var(--bg);
   padding: 9px;
-  border: 1px solid var(--fs-edge);
+  border: 1px solid var(--edge);
   border-radius: 8px;
 }
 .modules small {
@@ -46,9 +46,9 @@
 }
 .item {
   padding-bottom: 10px;
-  border-bottom: 1px solid var(--fs-edge);
+  border-bottom: 1px solid var(--edge);
   font-size: 13px;
 }
 .modules [data-color='green'] {
-  color: var(--fs-mint);
+  color: var(--mint);
 }

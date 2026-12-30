@@ -108,6 +108,9 @@ test('чтение выше конца, переход к свежим, стат
   await btn(p, 'К последнему').click()
   await expect(log.locator('li').last()).toBeInViewport()
   await expect(p.locator('footer circle').first()).toHaveCSS('animation-name', 'none')
+  await btn(p, 'Новая задача').click()
+  await expect(p.getByRole('dialog')).toHaveCSS('animation-name', 'none')
+  await expect(btn(p, 'Создать задачу')).toHaveCSS('transition-duration', '0s')
 })
 test('команда проходит через приём, применение и повторное чтение', async ({ page: p }) => {
   await p.goto('/')
@@ -136,7 +139,9 @@ test('телефон, клавиатура и скрытый транскрип�
   await p.getByRole('searchbox').fill('FS-128')
   await p.getByRole('button', { name: /FS-128/ }).press('Enter')
   await expect(p.getByText('Выполняет команду')).toBeVisible()
-  await expect(p.locator('[data-event=ev8]')).toBeInViewport()
+  // Lazy Markdown can increase the height of earlier rows after the initial scroll.
+  await expect(p.locator('[data-kind=message] code').filter({ hasText: '300 мс' })).toBeAttached()
+  await expect(p.locator('[data-event=ev8]')).toBeInViewport({ ratio: 1 })
   await shot(p, 'narrow')
   await btn(p, 'К списку').click()
   await expect(p.locator('[data-event]')).toHaveCount(0)

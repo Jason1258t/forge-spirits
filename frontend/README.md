@@ -166,7 +166,9 @@ CAPTURE=1 npm run e2e
 
 ## Источники оформления и поведения
 
-Знак [spirit.svg](src/spirit.svg) и [theme.css](src/theme.css) — локальные копии материалов Forge Spirits из forge-spirits-site/dist. Пейзаж и индикатор [Dots.tsx](src/Dots.tsx) написаны для панели. Шрифты Manrope и IBM Plex Mono поставляются локально через Fontsource.
+Светлая палитра и шрифты заданы в [theme.css](src/theme.css). Основной текст использует системную гарнитуру, заголовки — Manrope, код и время — IBM Plex Mono. Оба дополнительных шрифта поставляются локально через Fontsource. При включённом в системе сокращении движения переходы отключены, индикатор [Dots.tsx](src/Dots.tsx) остаётся статичным.
+
+[Знак панели](src/mark.svg), [аватар исполнителя](src/agent.svg) и [пейзаж](src/valley.svg) поставляются в сборке клиента. Цвет аватара различает исполнителей. Состояние показывают подпись и значок рядом с именем. Страница входа Viewer использует отдельные файлы [spirit.svg](src/spirit.svg) и [sky.svg](src/sky.svg).
 
 Ориентир — tfc-taskmanager на `bb4a8709e5831c68befe9a08bf0956bd11d0950e`. Изучены `src/pages/dev/model/sessionEvents.ts`, `src/pages/dev/model/useWorkerSession.ts`, `src/pages/dev/ui/WorkerSession/WorkerTranscript.tsx`, `src/pages/dev/ui/WorkerSession/WorkerSession.tsx` и `src/shared/ui/DotMatrix/DotMatrix.tsx`. Использованы идеи замены строки, ограниченного хвоста, остановки слежения при чтении, ленивой загрузки и статичного режима. В `src/shared/ui/DotMatrix/vendor/LICENSE.txt` у Dots Engine указаны MIT с Commons Clause v1.0 и дополнительные разрешения. Исходники TFC, vendor и SDK в панель не переносились.
 

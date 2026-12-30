@@ -1,5 +1,5 @@
-import spirit from './spirit.svg?no-inline'
-import { useEffect, useRef, type ReactNode } from 'react'
+import spirit from './agent.svg?no-inline'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import {
   AlertCircle,
   ChevronDown,
@@ -55,14 +55,22 @@ export function Badge({ status }: { status: Task['status'] | 'awaiting' }) {
   )
 }
 export function Spirit({ id, size = 26 }: { id: string; size?: number }) {
-  const hue = id === 'w1' ? 0 : id === 'w2' ? 162 : id === 'w3' ? 220 : 90
+  const hue =
+    id === 'w1'
+      ? 0
+      : id === 'w2'
+        ? 162
+        : id === 'w3'
+          ? 220
+          : Array.from(id).reduce((angle, ch) => (angle * 31 + ch.charCodeAt(0)) % 360, 0)
   return (
     <img
       alt=""
       width={size}
       height={size}
       src={spirit}
-      style={{ filter: 'hue-rotate(' + hue + 'deg)' }}
+      className={s.avatar}
+      style={{ '--hue': hue + 'deg' } as CSSProperties}
     />
   )
 }
