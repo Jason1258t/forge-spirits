@@ -316,6 +316,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/project-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Replace the authenticated user's project preferences for this task authority. */
+        put: operations["saveProjectPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{projectId}/archive": {
         parameters: {
             query?: never;
@@ -917,6 +934,24 @@ export interface components {
             projectId: string;
             name: string;
             archive?: components["schemas"]["ArchiveState"];
+            /**
+             * Format: date-time
+             * @description Last recorded task mutation. Omitted when unknown.
+             */
+            lastActivityAt?: string;
+            favorite?: boolean;
+            isDefault?: boolean;
+            position?: number;
+        };
+        ProjectPreferencesInput: {
+            home: string;
+            /** @enum {string} */
+            sort: "manual" | "recent";
+            favorites: string[];
+            order: string[];
+        };
+        ProjectPreferencesRevision: {
+            revision: string;
         };
         ArchiveInput: {
             archived: boolean;
@@ -1230,6 +1265,9 @@ export interface components {
             nextCursor: string | null;
         };
         ProjectPage: {
+            preferenceRevision?: string;
+            /** @enum {string} */
+            projectSort?: "manual" | "recent";
             items: components["schemas"]["Project"][];
             nextCursor: string | null;
         };
@@ -1894,6 +1932,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveProjectPreferences: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectPreferencesInput"];
+            };
+        };
+        responses: {
+            /** @description Revision of the saved preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPreferencesRevision"];
                 };
             };
             default: components["responses"]["Error"];

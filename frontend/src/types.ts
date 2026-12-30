@@ -28,6 +28,7 @@ export type Write = {
   method: 'POST' | 'PUT' | 'DELETE'
   body?:
     | import('./repository').RepositoryInput
+    | S['ProjectPreferencesInput']
     | S['TaskFields']
     | S['TaskEdit']
     | S['TaskFullCreate']

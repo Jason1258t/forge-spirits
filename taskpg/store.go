@@ -193,11 +193,16 @@ func page[T any](p t.Page, items []T, snap string) ([]T, string, error) {
 	return items[start:], "", nil
 }
 func (s *Store) Projects(ctx context.Context, p t.Page) (out t.Projects, err error) {
-	items, err := call[[]t.Project](ctx, s, "projects", nil, args{})
+	items, err := call[[]t.Project](ctx, s, "projects", nil, args{"activity": true})
 	if err != nil {
 		return out, err
 	}
-	data, _ := json.Marshal(items)
+	// Activity may change while paging. Only catalog membership determines a page boundary.
+	ids := make([]string, len(items))
+	for i, item := range items {
+		ids[i] = item.ProjectID
+	}
+	data, _ := json.Marshal(ids)
 	prefix := fmt.Sprintf("%x", sha256.Sum256(append([]byte(s.authority), data...)))
 	out.Items, out.NextPageToken, err = page(p, items, prefix)
 	return

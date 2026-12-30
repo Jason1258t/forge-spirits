@@ -104,6 +104,14 @@ for path, verb, op in (("task-capabilities", "get", "taskCapabilities"),
     assert set(endpoint) == {verb} and endpoint[verb]["operationId"] == op
 check(model("CommandRequest"), {"action": "cancelAttempt", "expectedEpoch": "boot7"}, False)
 check(model("CommandRequest"), {"action": "resume"}, False)
+prefs = dict(home="site", favorites=["site"], order=["app", "site"], sort="manual")
+check(model("ProjectPreferencesInput"), prefs)
+check(model("ProjectPreferencesInput"), {**prefs, "home": "", "sort": "recent"})
+for extra in (dict(order=["a", "a"]), dict(home="../"), dict(sort="unknown"), dict(actor="other")):
+    check(model("ProjectPreferencesInput"), {**prefs, **extra}, False)
+check(model("ProjectPreferencesRevision"), dict(revision="2"))
+check(model("Project"), dict(projectId="site", name="Site", favorite=True, position=0,
+                             isDefault=True, lastActivityAt="2026-12-30T00:00:00Z"))
 check(model("ArchiveInput"), {"archived": True})
 check(model("ArchiveInput"), {"archived": "false"}, False)
 check(model("ArchiveInput"), {"archived": True, "delete": True}, False)

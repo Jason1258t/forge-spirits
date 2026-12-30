@@ -1,15 +1,11 @@
-import { useEffect, useState } from 'react'
-import { mode, type S } from './types'
+import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { api, connect, send } from './api'
+import { demo, mode, Problem, type S } from './types'
 
 type Project = S['Project']
-type Preferences = {
-  home: string
-  favorites: string[]
-  order: string[]
-  recent: Record<string, number>
-  sort: 'manual' | 'recent'
-}
-
+type Preferences = S['ProjectPreferencesInput']
+type Page = S['ProjectPage']
 const key = 'forge:projects:v1:' + mode
 
 function read(): Preferences {
@@ -25,12 +21,19 @@ function read(): Preferences {
     home: typeof value.home === 'string' ? value.home : '',
     favorites: ids(value.favorites),
     order: ids(value.order),
-    recent: Object.fromEntries(
-      Object.entries(value.recent ?? {}).filter(
-        ([, at]) => Number.isSafeInteger(at) && at > 0 && at < 8640000000000000,
-      ),
-    ),
     sort: value.sort === 'recent' ? 'recent' : 'manual',
+  }
+}
+
+function fromPage({ items, projectSort }: Page): Preferences {
+  return {
+    home: items.find((p) => p.isDefault && !p.archive?.archived)?.projectId ?? '',
+    favorites: items.filter((p) => p.favorite).map((p) => p.projectId),
+    order: items
+      .filter((p) => p.position !== undefined)
+      .sort((a, b) => a.position! - b.position!)
+      .map((p) => p.projectId),
+    sort: projectSort ?? 'manual',
   }
 }
 
@@ -47,33 +50,120 @@ export function moveProject(projects: Project[], from: number, to: number) {
   return order
 }
 
-export function useProjectPreferences() {
-  const [prefs, set] = useState(read)
-  const [temporary, warn] = useState(false)
+// A lost PUT response is safe to reconcile from the next revision. Never repeat the write.
+async function persist(body: Preferences, revision: string) {
+  const transport = await connect()
+  const expected = String(BigInt(revision) + 1n)
+  return send<Page>(
+    '/project-preferences',
+    { method: 'PUT', body, revision },
+    {
+      ...transport,
+      async request(path, write, key) {
+        try {
+          const receipt = (await transport.request(path, write, key)) as S['ProjectPreferencesRevision']
+          if (receipt?.revision !== expected) throw Error('Нет подтверждения записи')
+        } catch (e) {
+          if (e instanceof Problem && e.code !== 'outcome_unknown') throw e
+        }
+        const fresh = await api.projects()
+        const current = fromPage(fresh)
+        if (
+          fresh.preferenceRevision !== expected ||
+          current.sort !== body.sort ||
+          current.home !== body.home ||
+          current.order.join('/') !== body.order.join('/') ||
+          current.favorites.slice().sort().join('/') !== body.favorites.slice().sort().join('/')
+        ) {
+          if (fresh.preferenceRevision && BigInt(fresh.preferenceRevision) > BigInt(revision))
+            throw new Problem('revision_conflict', 'Настройки изменились')
+          throw Error('Нет подтверждения записи')
+        }
+        return fresh
+      },
+    },
+  )
+}
+
+export function useProjectPreferences(page: Page) {
+  const client = useQueryClient()
+  const [local, setLocal] = useState(read)
+  const [pending, setPending] = useState<Preferences>()
+  const [error, warn] = useState('')
+  const revision = page.preferenceRevision
+  const prefs = pending ?? (revision ? fromPage(page) : local)
+  const saving = useRef(false)
+  const dragging = useRef(false)
+  const refresh = () => {
+    if (!dragging.current && !saving.current) void client.invalidateQueries({ queryKey: ['projects'] })
+  }
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key === key || event.key === null) set(read())
+      if (!revision && (event.key === key || event.key === null)) setLocal(read())
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
-  }, [])
+  }, [revision])
 
-  function save(changes: Partial<Preferences>) {
+  async function save(changes: Partial<Preferences>) {
+    if (saving.current) return
     const next = { ...prefs, ...changes }
-    set(next)
+    warn('')
+    if (!revision) {
+      setLocal(next)
+      try {
+        localStorage.setItem(key, JSON.stringify(next))
+      } catch {
+        warn('Браузер не сохранил настройки. Они действуют до перезагрузки.')
+      }
+      return
+    }
+    saving.current = true
+    setPending(next)
     try {
-      localStorage.setItem(key, JSON.stringify(next))
-      warn(false)
-    } catch {
-      warn(true)
+      await client.cancelQueries({ queryKey: ['projects'] })
+      const fresh = await persist(next, revision)
+      client.setQueryData(['projects'], fresh)
+    } catch (e) {
+      warn(
+        e instanceof Problem && e.code === 'revision_conflict'
+          ? 'Настройки изменились на другом устройстве. Проверьте список и повторите действие.'
+          : 'Не удалось подтвердить сохранение. Проверьте соединение и список проектов.',
+      )
+      await client.invalidateQueries({ queryKey: ['projects'] })
+    } finally {
+      saving.current = false
+      setPending(undefined)
     }
   }
 
-  function visit(id: string) {
-    if (id) save({ recent: { ...prefs.recent, [id]: Date.now() } })
+  // Never publish the local settings of an arbitrary device on first contact.
+  const allowed = new Set(page.items.filter((p) => !p.archive?.archived).map((p) => p.projectId))
+  const previous = {
+    home: allowed.has(local.home) ? local.home : '',
+    order: local.order.filter((id) => allowed.has(id)),
+    favorites: local.favorites.filter((id) => allowed.has(id)),
+    sort: local.sort,
   }
-
-  return { prefs, temporary, save, visit }
+  const migrate =
+    revision === '1' &&
+    (previous.home || previous.order.length || previous.favorites.length || previous.sort === 'recent')
+      ? () => save(previous)
+      : undefined
+  function gesture(active: boolean) {
+    dragging.current = active
+    if (active) void client.cancelQueries({ queryKey: ['projects'] })
+  }
+  return {
+    prefs,
+    save,
+    gesture,
+    error,
+    migrate,
+    refresh,
+    busy: !!pending,
+    server: !!revision,
+    localOnly: !demo && !revision,
+  }
 }
-
 export type ProjectPreferences = ReturnType<typeof useProjectPreferences>

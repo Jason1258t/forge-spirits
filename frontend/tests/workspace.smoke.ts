@@ -288,3 +288,27 @@ test('TaskService · полная карточка с материалами, ж
   await observer.reload()
   await expect(observer.getByRole('button', { name: /Учесть температуру/ }).first()).toBeVisible()
 })
+
+test('Настройки оператора видны в независимом браузере', async ({ page, browser, baseURL }) => {
+  const second = await browser.newContext({ baseURL })
+  try {
+    await page.goto('/')
+    const menu = (p: typeof page) => p.locator('#project-switcher')
+    await menu(page).click()
+    const mark = page.getByRole('button', { name: /^В избранное · / }).first()
+    await mark.click()
+    await page
+      .getByRole('button', { name: /^Сделать проектом по умолчанию/ })
+      .first()
+      .click()
+    await expect(page.getByRole('button', { name: /^Снять выбор по умолчанию/ }).first()).toBeEnabled()
+    const device = await second.newPage()
+    await device.goto('/')
+    await menu(device).click()
+    await expect(device.getByRole('button', { name: /^Убрать из избранного/ })).toHaveCount(1)
+    await expect(device.getByRole('button', { name: /^Снять выбор по умолчанию/ })).toHaveCount(1)
+    expect(await device.evaluate(() => localStorage.getItem('forge:projects:v1:api'))).toBeNull()
+  } finally {
+    await second.close()
+  }
+})

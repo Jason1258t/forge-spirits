@@ -130,17 +130,22 @@ function Pending() {
   )
 }
 function App() {
-  const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
-  const preferences = useProjectPreferences()
-  // Resolve the default once. Choosing a new home should not switch an open workspace.
-  const [id, setId] = useState(preferences.prefs.home)
-  function select(id: string) {
-    preferences.visit(id)
-    setId(id)
-  }
-  if (projects.error) return <ErrorBox error={projects.error} retry={projects.refetch} />
-  if (!projects.data) return <Loading />
-  const all = projects.data.items
+  const projects = useQuery({
+    queryKey: ['projects'],
+    queryFn: api.projects,
+    refetchOnWindowFocus: false,
+  })
+  if (projects.error instanceof Problem && [401, 403].includes(projects.error.status ?? 0))
+    return <ErrorBox error={projects.error} retry={projects.refetch} />
+  if (!projects.data)
+    return projects.error ? <ErrorBox error={projects.error} retry={projects.refetch} /> : <Loading />
+  return <ProjectWorkspace page={projects.data} />
+}
+function ProjectWorkspace({ page }: { page: S['ProjectPage'] }) {
+  const preferences = useProjectPreferences(page)
+  // Resolve the default once. A remote change must not replace an open workspace.
+  const [id, select] = useState(preferences.prefs.home)
+  const all = page.items
   const active = all.filter((p) => !p.archive?.archived)
   const project = active.find((p) => p.projectId === id) ?? active[0]
 
@@ -199,7 +204,6 @@ function Workspace({
     if (!id && current) set(current)
   }, [current, id])
   function open(t: string) {
-    preferences.visit(p)
     set(t)
     show(true)
     view('tasks')

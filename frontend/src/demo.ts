@@ -150,6 +150,7 @@ function seed(empty: boolean) {
     checks: seedChecks(connections),
     routes: [] as Route[],
     seq: 10,
+    activity: { orbit: now() } as Record<string, string>,
     changes: [] as {
       seq: number
       projectId: string
@@ -256,6 +257,7 @@ export function createDemo(
   const streams = new Map<string, S['Session']>()
   const find = (w: string) => db.workers.find((x) => x.workerId === w) ?? missing()
   function record({ projectId, taskId, revision }: Task, change: 'upsert' | 'delete' = 'upsert') {
+    ;(db.activity ??= {})[projectId] = now()
     db.changes = [...(db.changes ?? []), { seq: db.seq + 1, projectId, taskId, revision, change }].slice(
       -100,
     )
@@ -316,7 +318,7 @@ export function createDemo(
     if (kind === 'operations' && !write) return demoOffice(scenario === 'empty')
     if (kind === 'analytics') return { items: observations }
     if (kind === 'projects') {
-      if (!p) return page(projects)
+      if (!p) return page(projects.map((p) => ({ ...p, lastActivityAt: db.activity?.[p.projectId] })))
       if (!projects.some((x) => x.projectId === p)) return missing()
       const tasks = db.tasks.filter((x) => x.projectId === p)
       if (!t) {

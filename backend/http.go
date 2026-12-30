@@ -138,6 +138,8 @@ func (s *Server) Panel() http.Handler {
 			case "setModelTier", "diagnoseModel", "listGateways", "saveGateway", "deleteGateway", "syncGateway", "getModelMatrix", "listConnections", "saveConnection", "deleteConnection", "testConnection",
 				"listRoutes", "saveRoute", "deleteRoute", "analyticsSummary", "operationsSummary":
 				data, err = q.modules()
+			case "saveProjectPreferences":
+				data, err = q.saveProjectPreferences()
 			case "setProjectArchive":
 				data, err = q.setProjectArchive()
 			case "uploadTaskAttachment":
@@ -197,6 +199,7 @@ func (s *Server) Panel() http.Handler {
 	const tasks = "/projects/{projectId}/tasks"
 	const task = tasks + "/{taskId}"
 	const worker = "/workers/{workerId}"
+	route("PUT", "/project-preferences", "saveProjectPreferences", "ProjectPreferencesRevision", 200)
 	route("GET", "/projects", "listProjects", "ProjectPage", 200)
 	route("PUT", "/projects/{projectId}/archive", "setProjectArchive", "ArchiveState", 200)
 	route("GET", "/projects/{projectId}/task-capabilities", "taskCapabilities", "TaskCapabilities", 200)
@@ -291,6 +294,8 @@ func (q *request) parse(r *http.Request) error {
 		model = "TaskEdit"
 	case "createFullTask":
 		model = "TaskFullCreate"
+	case "saveProjectPreferences":
+		model = "ProjectPreferencesInput"
 	case "setProjectArchive":
 		model = "ArchiveInput"
 	case "connectRepository":

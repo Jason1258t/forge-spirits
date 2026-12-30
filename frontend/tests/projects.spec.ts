@@ -43,12 +43,12 @@ test('проекты · перетаскивание и клавиатура, н
   await button(page, 'Design Studio').click()
   await trigger(page).click()
   await button(page, 'Недавние').click()
-  await expect(rows(page).first()).toHaveAccessibleName('Design Studio')
-  await expect(rows(page).nth(1)).toHaveAccessibleName('Website')
+  await expect(rows(page).first()).toHaveAccessibleName('Orbit Store')
+  await expect(rows(page).nth(1)).toHaveAccessibleName('Atlas API')
   await expect(handle).toHaveCount(0)
   await page.reload()
   await trigger(page).click()
-  await expect(rows(page).first()).toHaveAccessibleName('Design Studio')
+  await expect(rows(page).first()).toHaveAccessibleName('Orbit Store')
   await button(page, 'Мой порядок').click()
   await expect(rows(page).nth(1)).toHaveText('Atlas API')
 })
@@ -138,4 +138,115 @@ test('проект из архива не открывается при вход
   await button(page, 'Архив · 1').click()
   await expect(button(page, 'Вернуть Проект 0')).toBeVisible()
   expect(writes).toEqual([])
+})
+
+test('перетаскивание · отпускание с исходными координатами сохраняет показанную позицию', async ({
+  page,
+}) => {
+  const cdp = await page.context().newCDPSession(page)
+  await page.goto('/')
+  await trigger(page).click()
+  const handles = page.getByRole('button', { name: /^Переместить · / })
+  await handles.first().hover()
+  for (const [from, to] of [
+    [0, 3],
+    [3, 1],
+    [1, 4],
+    [4, 0],
+  ]) {
+    const box = await handles.nth(from).boundingBox()
+    const end = await handles.nth(to).boundingBox()
+    if (!box || !end) throw new Error('Нет ручки перетаскивания')
+    const name = await rows(page).nth(from).innerText()
+    const x = box.x + 8,
+      y = box.y + 13
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, end.y + 13, { steps: 5 })
+    await expect(rows(page).nth(to).locator('..')).toHaveAttribute(
+      'data-insert',
+      to > from ? 'after' : 'before',
+    )
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      button: 'left',
+      x,
+      y,
+      clickCount: 1,
+    })
+    await expect(rows(page).nth(to)).toHaveText(name)
+  }
+})
+
+test('Настройки · перенос, потеря ответа и конфликт со вторым устройством', async ({ page }) => {
+  const writes: string[] = []
+  let revision = 1,
+    favorite = false,
+    home = false
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'forge:projects:v1:api',
+      JSON.stringify({ order: ['b', 'a'], favorites: ['a'], home: 'b' }),
+    ),
+  )
+  await page.routeWebSocket('**/api/v1/events', (ws) =>
+    ws.onMessage((m) => ws.send(JSON.stringify({ ...JSON.parse(String(m)), type: 'ready' }))),
+  )
+  await page.route('**/api/v1/**', async (r) => {
+    const req = r.request()
+    const path = new URL(req.url()).pathname
+    if (path.endsWith('/project-preferences')) {
+      writes.push(req.headers()['if-match'])
+      if (writes.length === 1) {
+        expect(req.postDataJSON()).toEqual({
+          favorites: ['a'],
+          order: ['b', 'a'],
+          home: 'b',
+          sort: 'manual',
+        })
+        revision = 2
+        favorite = true
+        home = true
+        return r.abort('failed')
+      }
+      revision = 3
+      home = false
+      return r.fulfill({ status: 412, json: { code: 'revision_conflict' } })
+    }
+    const items = [
+      {
+        projectId: 'a',
+        name: 'Alpha',
+        favorite,
+        position: revision > 1 ? 1 : undefined,
+        lastActivityAt: '2026-03-15T12:00:00Z',
+      },
+      { projectId: 'b', name: 'Beta', isDefault: home, position: revision > 1 ? 0 : undefined },
+    ]
+    return r.fulfill({
+      json: path.endsWith('/projects')
+        ? { items, preferenceRevision: String(revision), projectSort: 'manual', nextCursor: null }
+        : { items: [], cursor: 'p0', nextCursor: null },
+    })
+  })
+  await page.goto('http://127.0.0.1:5189')
+  await expect(trigger(page)).toHaveText('Alpha')
+  await trigger(page).click()
+  expect(writes).toEqual([])
+  await button(page, /Перенести настройки/).click()
+  await expect(button(page, 'Снять выбор по умолчанию · Beta')).toBeEnabled()
+  await expect(rows(page)).toHaveText(['Beta', 'Alpha'])
+  await expect(page.getByText('Требуется сверка', { exact: false })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await button(page, 'Убрать из избранного · Alpha').click()
+  await expect(page.getByText(/на другом устройстве/)).toBeVisible()
+  await expect(button(page, 'Убрать из избранного · Alpha')).toBeEnabled()
+  await expect(button(page, 'Сделать проектом по умолчанию · Beta')).toBeEnabled()
+  expect(writes).toEqual(['"1"', '"2"'])
+
+  await page.route('**/api/v1/projects', (r) => r.fulfill({ status: 403, json: { code: 'forbidden' } }))
+  await page.keyboard.press('Escape')
+  await trigger(page).click()
+  await expect(page.getByText('Нет доступа', { exact: false }).first()).toBeVisible()
+  await expect(trigger(page)).toHaveCount(0)
 })

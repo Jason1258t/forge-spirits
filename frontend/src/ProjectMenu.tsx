@@ -54,9 +54,9 @@ export function ProjectMenu({
   const list = archive
     ? all.filter((p) => p.archive?.archived)
     : recent
-      ? orderedProjects(
-          manual,
-          Object.keys(prefs.recent).sort((a, b) => prefs.recent[b] - prefs.recent[a]),
+      ? manual.sort(
+          (a, b) =>
+            (Date.parse(b.lastActivityAt ?? '') || 0) - (Date.parse(a.lastActivityAt ?? '') || 0),
         )
       : manual
   const term = query.trim().toLowerCase()
@@ -78,6 +78,7 @@ export function ProjectMenu({
     tab(!project)
     ask(false)
     toggle(true)
+    if (preferences.server || demo) preferences.refresh()
   }
   function focusRow(key: string) {
     const buttons = Array.from(
@@ -106,6 +107,8 @@ export function ProjectMenu({
   }
   useEffect(() => {
     if (!open) return
+    const timer = preferences.server ? window.setInterval(preferences.refresh, 10000) : undefined
+    window.addEventListener('focus', preferences.refresh)
     function outside(e: PointerEvent) {
       if (!root.current?.contains(e.target as Node)) toggle(false)
     }
@@ -117,6 +120,8 @@ export function ProjectMenu({
     document.addEventListener('pointerdown', outside)
     return () => {
       document.removeEventListener('pointerdown', outside)
+      window.clearInterval(timer)
+      window.removeEventListener('focus', preferences.refresh)
       document.removeEventListener('keydown', escape)
     }
   }, [open, confirm])
@@ -132,7 +137,7 @@ export function ProjectMenu({
       await client.cancelQueries({ queryKey: ['projects'] })
       client.setQueryData(['projects'], fresh)
       if (!archived) select(p.projectId)
-      else if (p.projectId === prefs.home) save({ home: '' })
+      else if (!preferences.server && p.projectId === prefs.home) save({ home: '' })
       close()
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Не удалось обновить проект')
@@ -238,13 +243,18 @@ export function ProjectMenu({
               )}
               {!archive && active.length > 1 && (
                 <div className={c.sort}>
-                  <button aria-pressed={!recent} onClick={() => save({ sort: 'manual' })}>
+                  <button
+                    disabled={preferences.busy}
+                    aria-pressed={!recent}
+                    onClick={() => save({ sort: 'manual' })}
+                  >
                     <ListOrdered size={14} />
                     Мой порядок
                   </button>
                   <button
+                    disabled={preferences.busy}
                     aria-pressed={recent}
-                    title="По последнему открытию проекта или задачи в этом браузере"
+                    title="По последнему изменению задач, включая работу исполнителей"
                     onClick={() => save({ sort: 'recent' })}
                   >
                     <Clock3 size={14} />
@@ -298,11 +308,21 @@ export function ProjectMenu({
                   )}
                 </div>
               )}
-              {preferences.temporary && (
-                <p role="status">Браузер не сохранил настройки. Они действуют до перезагрузки.</p>
+              {preferences.migrate && (
+                <button disabled={preferences.busy} onClick={preferences.migrate}>
+                  Перенести настройки этого браузера на сервер
+                </button>
+              )}
+              {preferences.error && <p role="alert">{preferences.error}</p>}
+              {preferences.localOnly && (
+                <p role="status">Эта версия сервера сохраняет настройки только в браузере.</p>
               )}
               {canArchive && !archive && project && (
-                <button ref={archiveButton} disabled={busy} onClick={() => ask(true)}>
+                <button
+                  ref={archiveButton}
+                  disabled={busy || preferences.busy}
+                  onClick={() => ask(true)}
+                >
                   <Archive />
                   Архивировать проект
                 </button>

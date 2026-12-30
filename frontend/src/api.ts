@@ -120,6 +120,11 @@ export async function pages<T extends Page>(path: string, get = read<T>, restart
       if (seen.has(cursor)) throw new Error('Повтор страницы')
       seen.add(cursor)
       const page = await get(path + '?cursor=' + id(cursor))
+      if (
+        'preferenceRevision' in first &&
+        (!('preferenceRevision' in page) || first.preferenceRevision !== page.preferenceRevision)
+      )
+        throw new Problem('cursor_expired', 'Изменились настройки проектов')
       if (page.cursor !== first.cursor) throw new Problem('cursor_expired', 'Снимок изменился')
       result.items.push(...page.items)
       cursor = page.nextCursor

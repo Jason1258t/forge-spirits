@@ -546,6 +546,38 @@ paths:
                 $ref: '#/components/schemas/ProjectPage'
         default:
           $ref: '#/components/responses/Error'
+  /project-preferences:
+    put:
+      operationId: saveProjectPreferences
+      description: Replace the authenticated user's project preferences for this task authority.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^"[1-9][0-9]{0,19}"$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectPreferencesInput'
+      responses:
+        '200':
+          description: Revision of the saved preferences.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPreferencesRevision'
+        default:
+          $ref: '#/components/responses/Error'
   /projects/{projectId}/archive:
     put:
       operationId: setProjectArchive
@@ -1891,6 +1923,36 @@ components:
           maxLength: 200
         archive:
           $ref: '#/components/schemas/ArchiveState'
+        lastActivityAt:
+          type: string
+          format: date-time
+          description: Last recorded task mutation. Omitted when unknown.
+        favorite: {type: boolean}
+        isDefault: {type: boolean}
+        position: {type: integer, minimum: 0}
+    ProjectPreferencesInput:
+      type: object
+      additionalProperties: false
+      required: [home, favorites, order, sort]
+      properties:
+        home: {type: string, pattern: '^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,127})?$'}
+        sort: {type: string, enum: [manual, recent]}
+        favorites:
+          type: array
+          uniqueItems: true
+          maxItems: 4096
+          items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+        order:
+          type: array
+          uniqueItems: true
+          maxItems: 4096
+          items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+    ProjectPreferencesRevision:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
     ArchiveInput:
       type: object
       additionalProperties: false
@@ -2619,6 +2681,8 @@ components:
       - items
       - nextCursor
       properties:
+        preferenceRevision: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
+        projectSort: {type: string, enum: [manual, recent]}
         items:
           type: array
           items:

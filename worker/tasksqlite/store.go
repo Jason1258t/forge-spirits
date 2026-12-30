@@ -72,6 +72,12 @@ func Open(path string) (*Store, error) {
  CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, root TEXT, cards BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS changes(seq INTEGER PRIMARY KEY, project TEXT, event BLOB);
  CREATE INDEX IF NOT EXISTS journal ON changes(project,seq);
+ -- Timestamp even writes by a running pre-upgrade Worker, in its own transaction.
+ CREATE TRIGGER IF NOT EXISTS project_activity AFTER INSERT ON changes
+ BEGIN
+   UPDATE changes SET event=CAST(json_set(CAST(NEW.event AS TEXT),'$.At',
+     strftime('%Y-%m-%dT%H:%M:%fZ','now')) AS BLOB) WHERE seq=NEW.seq;
+ END;
  CREATE TABLE IF NOT EXISTS intents(actor TEXT, k TEXT, fingerprint BLOB, result BLOB, PRIMARY KEY(actor,k));
  CREATE TABLE IF NOT EXISTS grants(attempt TEXT PRIMARY KEY, data BLOB, outcome BLOB);
  -- A pre-workspace binary rewrites every card on any project write.
@@ -359,18 +365,29 @@ func page[T any](p t.Page, items []T, snap string) ([]T, string, error) {
 	return items[start:], "", nil
 }
 func (s *Store) Projects(ctx context.Context, p t.Page) (out t.Projects, e error) {
-	rows, e := s.db.QueryContext(ctx, "SELECT id FROM projects ORDER BY id")
+	rows, e := s.db.QueryContext(ctx, `SELECT id,coalesce(
+ (SELECT json_extract(CAST(event AS TEXT),'$.At') FROM changes
+   WHERE project=projects.id ORDER BY seq DESC LIMIT 1),
+ (SELECT strftime('%Y-%m-%dT%H:%M:%fZ',max(julianday(json_extract(value,'$.Workspace.updatedAt'))))
+   FROM json_each(CAST(projects.cards AS TEXT))), '')
+ FROM projects ORDER BY id`)
 	if e != nil {
 		return
 	}
 	defer rows.Close()
 	items := []t.Project{}
 	for rows.Next() {
-		var name string
-		if e = rows.Scan(&name); e != nil {
+		var name, stamp string
+		if e = rows.Scan(&name, &stamp); e != nil {
 			return
 		}
-		items = append(items, t.Project{ProjectID: name, Name: name})
+		var last time.Time
+		if stamp != "" {
+			if last, e = time.Parse(time.RFC3339Nano, stamp); e != nil {
+				return
+			}
+		}
+		items = append(items, t.Project{ProjectID: name, Name: name, LastActivityAt: last})
 	}
 	if e = rows.Err(); e != nil {
 		return

@@ -25,7 +25,7 @@ export function ProjectRows({
   items,
   current,
   choose,
-  preferences: { prefs, save },
+  preferences: { prefs, save, busy, gesture },
   manual,
 }: {
   items: Project[]
@@ -49,6 +49,7 @@ export function ProjectRows({
 
   function start(e: PointerEvent<HTMLButtonElement>, index: number) {
     if (!e.isPrimary || e.button !== 0 || !list.current) return
+    gesture(true)
     handle.current = e.currentTarget
     e.currentTarget.setPointerCapture(e.pointerId)
     // Keep the translated row within the original list, even when the pointer leaves it.
@@ -93,6 +94,7 @@ export function ProjectRows({
     frame = requestAnimationFrame(update)
     window.addEventListener('keydown', cancel, true)
     return () => {
+      gesture(false)
       cancelAnimationFrame(frame)
       window.removeEventListener('keydown', cancel, true)
     }
@@ -101,8 +103,8 @@ export function ProjectRows({
   return (
     <>
       <div ref={list} className={c.list}>
-        {items.map(({ name, projectId: id }, index) => {
-          const visited = Object.hasOwn(prefs.recent, id) ? prefs.recent[id] : undefined
+        {items.map(({ name, projectId: id, lastActivityAt }, index) => {
+          const visited = lastActivityAt ? Date.parse(lastActivityAt) || undefined : undefined
           const favorite = prefs.favorites.includes(id)
           const home = prefs.home === id
           const selected = id === current
@@ -123,17 +125,24 @@ export function ProjectRows({
               {manual && items.length > 1 && (
                 <button
                   type="button"
+                  disabled={busy}
                   className={c.handle}
                   aria-label={'Переместить · ' + name}
                   title="Перетащите или используйте ↑ и ↓"
                   aria-keyshortcuts="ArrowUp ArrowDown"
                   onPointerDown={(e) => start(e, index)}
                   onPointerMove={(e) => {
-                    if (e.pointerId === pointer.current.id) pointer.current.y = e.clientY
+                    if (e.pointerId !== pointer.current.id || !list.current) return
+                    pointer.current.y = e.clientY
+                    // A quick drag can end before the next animation frame.
+                    const to = targetAt(list.current, e.clientY)
+                    setDrag((d) => (d && d.to !== to ? { ...d, to } : d))
                   }}
                   onPointerUp={(e) => {
-                    if (e.pointerId === pointer.current.id && drag?.from === index && list.current)
-                      move(drag.from, targetAt(list.current, e.clientY))
+                    if (e.pointerId !== pointer.current.id || !drag) return
+                    // The last rendered line is authoritative. Capture can deliver pointerup
+                    // at the original handle, even after the pointer has crossed several rows.
+                    if (drag.from === index) move(drag.from, drag.to)
                     setDrag(undefined)
                   }}
                   onPointerCancel={() => setDrag(undefined)}
@@ -169,6 +178,7 @@ export function ProjectRows({
               </button>
               <button
                 type="button"
+                disabled={busy}
                 className={c.star}
                 aria-pressed={favorite}
                 title={starLabel}
@@ -185,6 +195,7 @@ export function ProjectRows({
               </button>
               <button
                 type="button"
+                disabled={busy}
                 className={c.home}
                 aria-pressed={home}
                 title={homeLabel}

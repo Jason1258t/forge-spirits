@@ -54,7 +54,11 @@ BEGIN
  IF op='authority' THEN
    RETURN (SELECT to_jsonb(authority) FROM dataset);
  ELSIF op='projects' THEN
-   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('ProjectID',id,'Name',id) ORDER BY id COLLATE "C"),'[]')
+   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('ProjectID',id,'Name',id) ||
+       CASE WHEN arg->>'activity'='true' THEN jsonb_build_object('LastActivityAt',coalesce(
+         (SELECT (c.event->>'At')::timestamptz FROM changes c WHERE c.project=projects.id AND c.seq=projects.seq),
+         (SELECT max((v #>> '{Workspace,updatedAt}')::timestamptz) FROM jsonb_each(projects.cards) AS entry(key,v))
+       )) ELSE '{}'::jsonb END ORDER BY id COLLATE "C"),'[]')
      FROM projects WHERE session_user=current_user OR EXISTS
       (SELECT FROM bindings WHERE login=session_user AND project=id));
  END IF;
@@ -319,7 +323,7 @@ BEGIN
   cards=CASE WHEN deleted THEN cards-k ELSE jsonb_set(cards,ARRAY[k],card) END
   WHERE id=p RETURNING seq INTO n;
  INSERT INTO changes VALUES (p,n,jsonb_build_object('ProjectID',p,'TaskID',k,
-   'Revision',card->'Revision','Deleted',deleted));
+   'Revision',card->'Revision','Deleted',deleted,'At',clock_timestamp()));
 END $$;
 
 CREATE OR REPLACE FUNCTION forge_tasks.write(op text, actor_id text, intent_key text, arg jsonb)

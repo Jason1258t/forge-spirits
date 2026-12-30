@@ -296,6 +296,11 @@ func TestRoleSeparation(t *testing.T) {
 	}
 	v, err := panel.Create(ctx, intent("create"), "site", fields)
 	must(t, err)
+	activity, activityErr := panel.Projects(ctx, ts.Page{})
+	must(t, activityErr)
+	if len(activity.Items) != 1 || activity.Items[0].LastActivityAt.IsZero() {
+		t.Fatal(activity)
+	}
 	v, err = panel.Enqueue(ctx, intent("queue"), v.Key, 1)
 	must(t, err)
 	c := ts.Claim{Key: v.Key, WorkerID: "w1", AttemptID: "a", ExpectedRevision: 2, Generation: 1}

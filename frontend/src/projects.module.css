@@ -62,6 +62,7 @@
   max-height: 42dvh;
   overflow: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
 }
 .row {
   position: relative;

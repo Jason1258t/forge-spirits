@@ -205,6 +205,10 @@ func (s *Server) init() error {
  CREATE TABLE IF NOT EXISTS epochs(worker TEXT, epoch TEXT, PRIMARY KEY(worker,epoch));
  CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY, worker TEXT, actor TEXT, intent TEXT,
   status TEXT, body BLOB NOT NULL, target BLOB NOT NULL, UNIQUE(worker,actor,intent));
+ CREATE TABLE IF NOT EXISTS project_preferences(
+  authority TEXT NOT NULL, actor TEXT NOT NULL, revision INTEGER NOT NULL,
+  intent TEXT NOT NULL, fingerprint BLOB NOT NULL, body BLOB, home_revision INTEGER NOT NULL,
+  PRIMARY KEY(authority,actor,revision), UNIQUE(authority,actor,intent));
  CREATE TABLE IF NOT EXISTS panel_archive(
   authority TEXT NOT NULL, project TEXT NOT NULL, revision INTEGER NOT NULL,
   archived INTEGER NOT NULL, actor TEXT NOT NULL, intent TEXT NOT NULL,

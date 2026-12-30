@@ -38,7 +38,11 @@ type Page struct {
 	PageToken string
 	Limit     int
 }
-type Project struct{ ProjectID, Name string }
+type Project struct {
+	ProjectID, Name string
+	// LastActivityAt is the time of a committed task mutation, zero if unknown.
+	LastActivityAt time.Time
+}
 type Projects struct {
 	Items         []Project
 	NextPageToken string
