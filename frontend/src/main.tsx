@@ -9,8 +9,9 @@ import {
   Building2,
   FlaskConical,
   GitFork,
-  Layers3,
   ListTodo,
+  Moon,
+  Sun,
   Plus,
   Users,
   Network,
@@ -29,6 +30,41 @@ import { Connections } from './Connections'
 import { Analytics } from './Analytics'
 import { Detail, Editor, TaskList } from './Tasks'
 import { NoWorkers, Roster, WorkerCard, WorkerList } from './Workers'
+const themeKey = 'forge:panel:theme'
+type Theme = 'dark' | 'light'
+
+function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+}
+
+try {
+  if (localStorage.getItem(themeKey) === 'light') applyTheme('light')
+} catch {
+  // A blocked preferences store must not prevent the panel from opening.
+}
+
+function ThemeButton() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
+  const label = dark ? 'Включить светлую тему' : 'Включить тёмную тему'
+  function toggle() {
+    const theme = dark ? 'light' : 'dark'
+    applyTheme(theme)
+    setDark(!dark)
+    try {
+      localStorage.setItem(themeKey, theme)
+    } catch {
+      // Keep the selected theme for this page even if the storage quota is exhausted.
+    }
+  }
+  return (
+    <button className={s.themeButton} aria-label={label} title={label} onClick={toggle}>
+      {dark ? <Sun /> : <Moon />}
+    </button>
+  )
+}
+
 const qc = new QueryClient({
   defaultOptions: {
     queries: {
@@ -216,35 +252,11 @@ function Workspace({
       <header className={s.header}>
         <div className={s.context}>
           <div className={s.brand}>
-            <img src={spirit} alt="" width="30" height="30" />
+            <img src={spirit} alt="" width="25" height="25" />
             <span>Forge Spirits</span>
           </div>
-          {!demo &&
-          all.length > 0 &&
-          all.every((x) => x.archive) &&
-          (workspace || section === 'office') ? (
+          {all.length > 0 && (workspace || (!demo && section === 'office')) && (
             <ProjectMenu project={project} all={all} select={select} />
-          ) : (
-            project &&
-            (workspace || (!demo && section === 'office')) && (
-              <Select
-                label="Проект"
-                value={p}
-                onChange={select}
-                content={
-                  <>
-                    <Layers3 data-color="iris" />
-                    <span>{project.name}</span>
-                  </>
-                }
-              >
-                {all.map((x) => (
-                  <option key={x.projectId} value={x.projectId}>
-                    {x.name}
-                  </option>
-                ))}
-              </Select>
-            )
           )}
           {!demo && workspace && (
             <button
@@ -287,6 +299,7 @@ function Workspace({
           </button>
         </nav>
         <div className={s.controls}>
+          <ThemeButton />
           {demo && (
             <Select
               label="Сценарий демо"
@@ -295,7 +308,7 @@ function Workspace({
               content={
                 <>
                   <FlaskConical />
-                  {cases[scenario as keyof typeof cases] ?? 'Демо'}
+                  <span>{cases[scenario as keyof typeof cases] ?? 'Демо'}</span>
                 </>
               }
             >

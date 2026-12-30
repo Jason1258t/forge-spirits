@@ -1,5 +1,9 @@
 :root {
   color-scheme: light;
+  --hair: 1px;
+  --glint: #ffffffba;
+  --sheen: #ffffff99;
+  --field: #ffffff80;
   --bg: #f6f7f9;
   --panel: #fff;
   --edge: #e4e6eb;
@@ -15,12 +19,65 @@
   --warning: #97500e;
   --danger: #b53343;
   --blue: #2e60a6;
-  --glass: rgb(255 255 255 / 90%);
-  --blur: saturate(135%) blur(20px);
+  --glass: rgb(255 255 255 / 78%);
+  --primary-hover: #383d46;
+  --danger-hover: #982333;
+  --scrollbar: #cbd0d9;
+  --activity: #f1f1fc99;
+  --overlay: #1c253438;
+  --warning-bg: #fff4df;
+  --danger-bg: #fff0f1;
+  --blue-bg: #eaf3ff;
+  --tool-bg: var(--bg);
+  --selected: var(--panel);
+  --online: #16a473;
+  --marker: #a7afbd;
+  --blur: saturate(165%) blur(16px);
   --lift: 0 1px 3px #1c28300a, 0 4px 12px #1c283005;
   --floating: 0 14px 54px #1823331c, 0 2px 8px #1823330a;
   --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --heading: 'Manrope Variable', var(--sans);
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --glint: #ffffff33;
+  --sheen: #e2e8ff19;
+  --field: #0c0d123d;
+  --bg: #18191b;
+  --panel: #1d1e20;
+  --edge: #ffffff13;
+  --line: #ffffff22;
+  --ink: #f0f1f3;
+  --text: #d7d9de;
+  --muted: #b6bac1;
+  --soft: #9da3ad;
+  --hover: #303236;
+  --iris: #b7b9ff;
+  --tint: #343449;
+  --mint: #78d5b2;
+  --warning: #eab478;
+  --danger: #ff9399;
+  --blue: #91bdf0;
+  --glass: rgb(29 30 36 / 60%);
+  --lift: 0 1px 3px #00000014, 0 4px 12px #0000000a;
+  --floating: 0 14px 54px #00000047, 0 2px 8px #0000001c;
+  --primary-hover: #d6d9df;
+  --danger-hover: #ffacb0;
+  --scrollbar: #464950;
+  --activity: #6363a92b;
+  --overlay: #08090c57;
+  --warning-bg: #3a3025;
+  --danger-bg: #41282e;
+  --blue-bg: #233346;
+  --tool-bg: #242528;
+  --selected: #2c2e32;
+  --online: #55c99a;
+  --marker: #70747d;
+}
+
+@media (min-resolution: 2dppx) {
+  :root { --hair: 0.5px; }
 }

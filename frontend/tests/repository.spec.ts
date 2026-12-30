@@ -25,7 +25,11 @@ const host = 'http://127.0.0.1:5189'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const connect = (p: Page) =>
   p.getByRole('dialog').getByRole('button', { name: 'Подключить репозиторий' })
-const projects = (p: Page) => p.getByLabel('Проект', { exact: true })
+const projects = (p: Page) => p.getByRole('button', { name: /^Проект · / })
+async function chooseProject(page: Page, name: string) {
+  await projects(page).click()
+  await page.getByRole('group', { name: 'Проекты' }).getByRole('button', { name, exact: true }).click()
+}
 async function setup(page: Page, empty = false) {
   const state = {
     projects: empty ? ([] as string[]) : ['old'],
@@ -98,7 +102,7 @@ test('repository · mobile, confirmed profile, task scope and project switch', a
   expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
   if (process.env.CAPTURE) await page.screenshot({ path: 'test-results/repo.png' })
   await connect(page).click()
-  await expect(projects(page)).toHaveValue('product')
+  await expect(projects(page)).toHaveText('product')
   expect(state.reads).toEqual(2)
   await button(page, 'Репозитории проектов').click()
   await expect(dialog).toContainText(profile.commit)
@@ -106,12 +110,12 @@ test('repository · mobile, confirmed profile, task scope and project switch', a
   await expect(dialog).toContainText('lib/test.go')
   expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
   await button(page, 'Закрыть').click()
-  await projects(page).selectOption('old')
+  await chooseProject(page, 'old')
   await button(page, 'Репозитории проектов').click()
   await expect(dialog).toContainText('нет привязки')
   await expect(dialog).not.toContainText(profile.commit)
   await button(page, 'Закрыть').click()
-  await projects(page).selectOption('product')
+  await chooseProject(page, 'product')
   await button(page, 'Новая задача').click()
   await page.getByLabel('Название').fill('Проверка')
   await page.route('**/api/v1/projects/product/tasks', (r) =>
@@ -137,7 +141,7 @@ test('repository · lost response, same intent after reload, GET recovery and de
   expect(state.writes).toEqual([{ key: expect.any(String), body: input }, state.writes[0]])
   state.projects.push('product')
   await button(page, 'Повторить').click()
-  await expect(projects(page)).toHaveValue('product')
+  await expect(projects(page)).toHaveText('product')
   expect(state.writes).toHaveLength(2)
   await expect(page.getByText('Требуется сверка', { exact: false })).toHaveCount(0)
 })
@@ -162,7 +166,7 @@ test('repository · disabled module, unsafe input and immutable conflict', async
   )
   await connect(page).click()
   await expect(page.getByRole('alert')).toContainText('другими параметрами')
-  await expect(projects(page)).toHaveValue('old')
+  await expect(projects(page)).toHaveText('old')
 })
 
 test('repository · inconsistent readback cannot switch projects or discard the key', async ({
@@ -181,9 +185,9 @@ test('repository · inconsistent readback cannot switch projects or discard the 
   await fill(page)
   await connect(page).click()
   await expect(page.getByRole('alert')).toContainText('Исход неизвестен')
-  await expect(projects(page)).toHaveValue('old')
+  await expect(projects(page)).toHaveText('old')
   await connect(page).click()
-  await expect(projects(page)).toHaveValue('product')
+  await expect(projects(page)).toHaveText('product')
   expect(keys).toEqual([expect.any(String), keys[0]])
 })
 
@@ -225,7 +229,7 @@ test('repository · private access pins URL, protects read-only credentials and 
   await page.getByLabel('Удалённая ветка').fill(remote.remoteBranch)
   expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
   await connect(page).click()
-  await expect(projects(page)).toHaveValue('product')
+  await expect(projects(page)).toHaveText('product')
   await button(page, 'Репозитории проектов').click()
   await expect(dialog).toContainText(remote.remoteBranch)
 })

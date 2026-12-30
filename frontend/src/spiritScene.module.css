@@ -1,0 +1,217 @@
+.scene {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 12px;
+  background: center / 100% 100% url(./valley.svg?no-inline);
+  box-shadow: inset 0 0 0 1px #ffffff10;
+}
+.scene .stage,
+.scene .stage:hover:not(:disabled) {
+  width: 100%;
+  height: clamp(112px, 8.6vw, 150px);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.scene .stage:focus-visible {
+  outline-offset: -3px;
+  outline-color: white;
+}
+.aura {
+  position: relative;
+  height: 88%;
+  aspect-ratio: 1.7;
+  pointer-events: none;
+  filter: hue-rotate(var(--hue));
+  translate: var(--drift, 0) 0;
+  transition:
+    translate 480ms var(--ease),
+    scale 480ms var(--ease);
+}
+.stage:is(:hover, :focus-visible) .aura {
+  scale: 1.1;
+}
+.stage:active .aura {
+  scale: 0.92;
+}
+.aura::before {
+  content: '';
+  position: absolute;
+  inset: -20% 8% -35%;
+  background: radial-gradient(ellipse, #ffd977aa, #ff923755 24%, transparent 64%);
+  z-index: -1;
+}
+.sprite {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.bob {
+  filter: drop-shadow(0 0 3px #ffb745) drop-shadow(0 0 12px #ff7b3755);
+}
+.eyes {
+  transform-origin: 0 10px;
+}
+.reflection {
+  opacity: 0.7;
+  filter: blur(1.7px);
+}
+.ember,
+.burst {
+  opacity: 0;
+}
+.identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: -8px 7px 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  position: relative;
+  background: linear-gradient(120deg, #ffffff12, transparent), var(--glass);
+  border: var(--hair) solid var(--glint);
+  box-shadow:
+    0 3px 12px #11142818,
+    inset 0 1px #ffffff0f;
+  backdrop-filter: blur(9px) saturate(150%);
+}
+.scene .identity h2 {
+  font-size: 14px;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+.scene .identity > span {
+  font-size: 11px;
+}
+@keyframes float {
+  0%,
+  100% {
+    transform: translate(-1px, -2px) rotate(-2deg);
+  }
+  50% {
+    transform: translate(1px, 2px) rotate(2deg);
+  }
+}
+@keyframes flicker {
+  35% {
+    d: path(
+      'M0 25 C-19 25 -27 10 -21 -13 Q-18 -3 -12 -3 C-11 -18 13 -21 6 -40 C16 -30 11 -16 16 -1 Q21 -4 20 -10 C30 12 20 25 0 25Z'
+    );
+  }
+  72% {
+    d: path(
+      'M0 25 C-18 25 -31 10 -19 -7 Q-18 -2 -15 2 C-17 -20 1 -21 -3 -34 C14 -25 10 -9 13 -6 Q17 -9 16 -16 C29 3 22 25 0 25Z'
+    );
+  }
+}
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(0.88);
+  }
+  52% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+@keyframes rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  23% {
+    opacity: 1;
+    transform: translate(4px, -20px);
+  }
+  60% {
+    transform: translate(-3px, -44px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(6px, -77px);
+  }
+}
+@keyframes blink {
+  0%,
+  43%,
+  48%,
+  100% {
+    transform: scaleY(1);
+  }
+  45% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes scatter {
+  0% {
+    transform: translateY(-18px) scale(0.3);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-68px) scale(1.25);
+  }
+}
+@keyframes ripple {
+  from {
+    transform: scale(0.6);
+    opacity: 0.95;
+  }
+  to {
+    transform: scale(6, 3);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bob {
+    animation: float 3.6s ease-in-out infinite;
+  }
+  .flame {
+    animation: flicker 2.45s ease-in-out infinite;
+  }
+  .aura::before,
+  .reflection {
+    animation: breathe 3.6s ease-in-out infinite;
+  }
+  .reflection {
+    transform-origin: 0 32px;
+  }
+  .heart {
+    animation: breathe 2.4s ease-in-out infinite alternate-reverse;
+  }
+  .eyes {
+    animation: blink 5.2s ease-in-out infinite;
+  }
+  .ember,
+  .wisp {
+    animation: rise 3.2s linear infinite;
+  }
+  .burst {
+    opacity: 1;
+  }
+  .burst path {
+    animation: scatter 0.95s cubic-bezier(0.15, 0.55, 0.3, 1) both;
+  }
+  .burst ellipse {
+    transform-origin: 0 30px;
+    animation: ripple 1.2s ease-out both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage .aura {
+    translate: none;
+  }
+  .stage:is(:hover, :focus-visible, :active) .aura {
+    scale: 1;
+  }
+  .stage:active .aura {
+    filter: hue-rotate(var(--hue)) brightness(1.3);
+  }
+}

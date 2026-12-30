@@ -1,5 +1,5 @@
 import spirit from './agent.svg?no-inline'
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import {
   AlertCircle,
   ChevronDown,
@@ -54,7 +54,7 @@ export function Badge({ status }: { status: Task['status'] | 'awaiting' }) {
     </span>
   )
 }
-export function Spirit({ id, size = 26 }: { id: string; size?: number }) {
+export function spiritHue(id: string) {
   const hue =
     id === 'w1'
       ? 0
@@ -63,6 +63,9 @@ export function Spirit({ id, size = 26 }: { id: string; size?: number }) {
         : id === 'w3'
           ? 220
           : Array.from(id).reduce((angle, ch) => (angle * 31 + ch.charCodeAt(0)) % 360, 0)
+  return hue + 'deg'
+}
+export function Spirit({ id, size = 26 }: { id: string; size?: number }) {
   return (
     <img
       alt=""
@@ -70,7 +73,7 @@ export function Spirit({ id, size = 26 }: { id: string; size?: number }) {
       height={size}
       src={spirit}
       className={s.avatar}
-      style={{ '--hue': hue + 'deg' } as CSSProperties}
+      style={{ '--hue': spiritHue(id) } as CSSProperties}
     />
   )
 }
@@ -191,6 +194,12 @@ export function Select({
     </label>
   )
 }
+export function reflectPointer({ currentTarget, clientX, pointerType }: PointerEvent<HTMLElement>) {
+  if (pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const { left, width } = currentTarget.getBoundingClientRect()
+  currentTarget.style.setProperty('--light-x', ((clientX - left) * 100) / width + '%')
+}
+
 export function Modal({
   title,
   children,
@@ -209,6 +218,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      onPointerMove={reflectPointer}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault()

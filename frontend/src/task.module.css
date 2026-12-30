@@ -15,12 +15,12 @@ dialog:has(.editor[data-full='true']) {
   display: grid;
   min-height: min(480px, 59dvh);
   grid-template-columns: 202px minmax(0, 1fr);
-  border-top: 1px solid var(--edge);
+  border-top: var(--hair) solid var(--edge);
   padding-top: 16px;
   gap: 20px;
 }
 .menu {
-  border-right: 1px solid var(--edge);
+  border-right: var(--hair) solid var(--edge);
   padding-right: 12px;
 }
 .menu > small {
@@ -59,8 +59,9 @@ dialog:has(.editor[data-full='true']) {
   flex-wrap: wrap;
 }
 .actions {
-  background: var(--panel);
-  border-top: 1px solid var(--edge);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  border-top: var(--hair) solid var(--edge);
   padding-top: 12px;
   position: sticky;
   bottom: -5px;
@@ -84,7 +85,7 @@ dialog:has(.editor[data-full='true']) {
   padding: 10px;
   border-radius: 9px;
   background: var(--panel);
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   font-size: 14px;
   font-weight: 500;
 }
@@ -141,7 +142,7 @@ dialog:has(.editor[data-full='true']) {
 .file pre {
   padding: 10px 12px;
   background: var(--panel);
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   border-radius: 9px;
   min-height: 98px;
   max-height: 30dvh;
@@ -194,7 +195,7 @@ dialog:has(.editor[data-full='true']) {
 .tableScroll {
   container-type: inline-size;
   overflow-x: auto;
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   border-radius: 8px;
 }
 .tableScroll table {
@@ -216,10 +217,10 @@ dialog:has(.editor[data-full='true']) {
   text-align: inherit;
 }
 .tableScroll td {
-  border-top: 1px solid var(--edge);
+  border-top: var(--hair) solid var(--edge);
 }
 .tableScroll :is(th, td) + :is(th, td) {
-  border-left: 1px solid var(--edge);
+  border-left: var(--hair) solid var(--edge);
 }
 .tableScroll tbody tr:hover {
   background: var(--hover);
@@ -247,7 +248,7 @@ dialog:has(.editor[data-full='true']) {
   margin-bottom: -7px;
 }
 .detail .fold {
-  border-block-start: 1px solid var(--edge);
+  border-block-start: var(--hair) solid var(--edge);
   padding-block: 3px;
 }
 .fold > summary {
@@ -281,7 +282,7 @@ dialog:has(.editor[data-full='true']) {
   margin-block: 5px;
 }
 .line {
-  border-bottom: 1px solid var(--edge);
+  border-bottom: var(--hair) solid var(--edge);
   padding-bottom: 14px;
 }
 .line .row code {
@@ -422,5 +423,5 @@ dialog:has(.editor[data-full='true']) {
   max-height: 120px;
 }
 .actions {
-  box-shadow: 0 10px 0 var(--panel);
+  padding: 10px 6px 6px;
 }

@@ -18,7 +18,7 @@ import {
 import { api } from './api'
 import { TaskText } from './TaskText'
 import { merge, normalize, tokens, useStream } from './stream'
-import { active, clock, Connection, ErrorBox, Loading, phases, Spirit } from './ui'
+import { active, clock, Connection, ErrorBox, Loading, phases, reflectPointer, Spirit } from './ui'
 import type { Attempt, Line, S } from './types'
 import s from './style.module.css'
 const Dots = lazy(() => import('./Dots'))
@@ -41,7 +41,7 @@ const Row = memo(function Row({ line: l, w, name }: { line: Line; w: string; nam
     <li data-event={l.eventId} data-revision={l.revision} className={s.event} data-kind={l.kind}>
       <span className={s.marker}>
         {agent ? (
-          <Spirit id={w} size={24} />
+          <Spirit id={w} size={21} />
         ) : (
           <i data-color={failed ? 'red' : l.phase === 'streaming' ? 'iris' : 'muted'} />
         )}
@@ -327,7 +327,7 @@ function Transcript({
           <ArrowDown />К последнему
         </button>
       )}
-      <footer className={s.footer}>
+      <footer className={s.footer} onPointerMove={reflectPointer}>
         <span role="status" className={s.flex} data-color={playing ? 'iris' : 'muted'}>
           {playing && (
             <Suspense fallback={null}>

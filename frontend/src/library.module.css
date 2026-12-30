@@ -4,10 +4,10 @@
   min-height: 0;
   width: min(1340px, 100%);
   margin: 0 auto;
-  padding: clamp(20px, 3vw, 46px) clamp(16px, 3vw, 38px) 48px;
+  padding: clamp(16px, 2vw, 32px) clamp(16px, 3vw, 38px) 48px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 16px;
   overflow-wrap: anywhere;
 }
 .page > * {
@@ -35,7 +35,7 @@
   justify-content: space-between;
 }
 .heading h1 {
-  font-size: clamp(24px, 2.1vw, 30px);
+  font-size: clamp(19px, 1.6vw, 24px);
 }
 .heading p,
 .legend,
@@ -59,7 +59,7 @@
   min-width: 210px;
 }
 .filters > label {
-  min-height: 39px;
+  min-height: 33px;
 }
 .cards {
   display: grid;
@@ -72,15 +72,15 @@
 .stats > div,
 .empty {
   background: var(--panel);
-  border: 1px solid var(--edge);
-  border-radius: 15px;
+  border: var(--hair) solid var(--edge);
+  border-radius: 11px;
   min-width: 0;
 }
 .card {
-  padding: 21px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 19px;
+  gap: 14px;
 }
 .card:only-child {
   max-width: 600px;
@@ -100,18 +100,18 @@
 }
 .icon[data-format='anthropic-messages'] {
   color: var(--warning);
-  background: #fff1e0;
+  background: var(--warning-bg);
 }
 .icon[data-format='openai-responses'] {
   color: var(--blue);
-  background: #eaf3ff;
+  background: var(--blue-bg);
 }
 .title {
   flex: 1;
   min-width: 0;
 }
 .title h2 {
-  font-size: 17px;
+  font-size: 15px;
 }
 .title code {
   font-size: 11px;
@@ -158,7 +158,7 @@
   font-size: 13px;
   margin: 0;
   padding: 16px;
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   border-radius: 11px;
   background: var(--bg);
 }
@@ -195,7 +195,7 @@
   color: var(--iris);
 }
 .actions {
-  border-top: 1px solid var(--edge);
+  border-top: var(--hair) solid var(--edge);
   padding-top: 15px;
   gap: 6px;
   flex-wrap: wrap;
@@ -248,7 +248,7 @@
 .editor label select {
   min-width: 0;
   text-overflow: ellipsis;
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   border-radius: 9px;
   padding: 10px;
   background: var(--panel);
@@ -305,7 +305,7 @@
 }
 .breakdown th,
 .breakdown td {
-  border-block: 1px solid var(--edge);
+  border-block: var(--hair) solid var(--edge);
   text-align: left;
   padding: 17px 12px;
 }
@@ -348,7 +348,7 @@
   .breakdown tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-top: 1px solid var(--edge);
+    border-top: var(--hair) solid var(--edge);
     padding: 16px 21px;
     gap: 9px 24px;
   }
@@ -374,7 +374,7 @@
     text-align: left;
   }
   .foot {
-    border-top: 1px solid var(--edge);
+    border-top: var(--hair) solid var(--edge);
   }
   .stats {
     grid-template-columns: repeat(2, 1fr);
@@ -475,7 +475,7 @@
   padding: 4px;
   background: var(--panel);
   border-radius: 12px;
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   align-self: flex-start;
 }
 .sections button {
@@ -520,7 +520,7 @@
   gap: 2px;
 }
 .editor .chain {
-  border-block: 1px solid var(--edge);
+  border-block: var(--hair) solid var(--edge);
   padding-block: 14px;
 }
 @media (max-width: 450px) {
@@ -538,9 +538,9 @@
 }
 
 .matrix {
-  border-radius: 15px;
+  border-radius: 11px;
   background: var(--panel);
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   overflow: hidden;
 }
 .matrix table {
@@ -568,7 +568,7 @@
   width: 19%;
 }
 .matrix tbody tr {
-  border-top: 1px solid var(--edge);
+  border-top: var(--hair) solid var(--edge);
 }
 .matrix tbody th {
   color: var(--iris);
@@ -625,7 +625,7 @@
 }
 .call + .call {
   margin-top: 12px;
-  border-top: 1px solid var(--edge);
+  border-top: var(--hair) solid var(--edge);
   padding-top: 12px;
 }
 .call strong {
@@ -663,7 +663,7 @@
     padding: 16px;
     gap: 14px;
     background: var(--panel);
-    border: 1px solid var(--edge);
+    border: var(--hair) solid var(--edge);
     border-radius: 14px;
   }
   .matrix tbody th,
@@ -672,7 +672,7 @@
   }
   .matrix .catalog,
   .matrix .inference {
-    border-top: 1px solid var(--edge);
+    border-top: var(--hair) solid var(--edge);
     padding-top: 12px;
   }
   .mobileTitle {
@@ -726,7 +726,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .provider {
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   border-radius: 12px;
   background: var(--panel);
   overflow: hidden;
@@ -776,7 +776,7 @@
 }
 .manual,
 .columns {
-  border-top: 1px solid var(--edge);
+  border-top: var(--hair) solid var(--edge);
 }
 .manual .title {
   min-width: min(100%, 190px);
@@ -862,7 +862,7 @@
   }
   .matrix .grouped tr {
     border: 0;
-    border-top: 1px solid var(--edge);
+    border-top: var(--hair) solid var(--edge);
     border-radius: 0;
     padding: 10px;
     gap: 6px;
@@ -884,7 +884,7 @@
   display: block;
   margin-top: 6px;
   max-width: 100%;
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   background: var(--panel);
   border-radius: 6px;
   font: inherit;

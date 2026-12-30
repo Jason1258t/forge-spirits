@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, Check, ChevronDown, Layers3 } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, ChevronDown, Folder, FolderOpen, Layers3 } from 'lucide-react'
 import { api } from './api'
-import type { S } from './types'
+import { demo, type S } from './types'
+import { reflectPointer } from './ui'
 import s from './style.module.css'
 
 type Project = S['Project']
@@ -18,6 +19,7 @@ export function ProjectMenu({
   const client = useQueryClient()
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const rows = useRef<HTMLDivElement>(null)
   const archiveButton = useRef<HTMLButtonElement>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const [open, toggle] = useState(false)
@@ -25,7 +27,29 @@ export function ProjectMenu({
   const [confirm, ask] = useState(false)
   const [busy, saving] = useState(false)
   const [error, fail] = useState('')
+  const canArchive = !demo && all.every((p) => p.archive)
   const items = all.filter((p) => !!p.archive?.archived === archive)
+  function showProjects() {
+    view(!project)
+    ask(false)
+    toggle(true)
+  }
+  function focusRow(key: string) {
+    const buttons = Array.from(rows.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
+    if (!buttons.length) return
+    const index = buttons.findIndex((button) => button === document.activeElement)
+    const last = buttons.length - 1
+    if (key === 'Home') buttons[0].focus()
+    else if (key === 'End') buttons[last].focus()
+    else if (index < 0) {
+      const current = buttons.find((button) => button.getAttribute('aria-current') === 'true')
+      const fallback = buttons[key === 'ArrowUp' ? last : 0]
+      ;(current ?? fallback).focus()
+    } else {
+      const step = key === 'ArrowUp' ? -1 : 1
+      buttons[(index + step + buttons.length) % buttons.length].focus()
+    }
+  }
   function close() {
     toggle(false)
     ask(false)
@@ -71,6 +95,18 @@ export function ProjectMenu({
     <div
       ref={root}
       className={s.projectMenu}
+      onKeyDown={(e) => {
+        if (confirm || busy) return
+        const { key } = e
+        if (key !== 'ArrowDown' && key !== 'ArrowUp' && !(open && (key === 'Home' || key === 'End')))
+          return
+        e.preventDefault()
+        if (open) focusRow(key)
+        else {
+          showProjects()
+          requestAnimationFrame(() => focusRow(key))
+        }
+      }}
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) toggle(false)
       }}
@@ -78,21 +114,18 @@ export function ProjectMenu({
       <button
         type="button"
         ref={trigger}
-        aria-label="Проект"
+        id="project-switcher"
+        aria-label={'Проект · ' + (project?.name ?? 'Архив')}
+        title={project?.name ?? 'Архив'}
         aria-expanded={open}
-        onClick={() => {
-          if (open) return close()
-          view(!project)
-          ask(false)
-          toggle(true)
-        }}
+        onClick={open ? close : showProjects}
       >
         <Layers3 data-color="iris" />
         <span>{project?.name ?? 'Архив'}</span>
         <ChevronDown />
       </button>
       {open && (
-        <div className={s.projectPopup} role="group" aria-label="Проекты">
+        <div className={s.projectPopup} onPointerMove={reflectPointer} role="group" aria-label="Проекты">
           {confirm && project ? (
             <>
               <strong>Перенести «{project.name}» в архив?</strong>
@@ -118,15 +151,25 @@ export function ProjectMenu({
             </>
           ) : (
             <>
-              <div className={s.between}>
-                <button disabled={busy || !project} aria-pressed={!archive} onClick={() => view(false)}>
-                  Проекты
-                </button>
-                <button disabled={busy} aria-pressed={archive} onClick={() => view(true)}>
-                  Архив · {all.filter((p) => p.archive?.archived).length}
-                </button>
-              </div>
-              <div className={s.projectRows}>
+              {canArchive ? (
+                <div className={s.between}>
+                  <button
+                    disabled={busy || !project}
+                    aria-pressed={!archive}
+                    onClick={() => view(false)}
+                  >
+                    Проекты
+                  </button>
+                  <button disabled={busy} aria-pressed={archive} onClick={() => view(true)}>
+                    Архив · {all.filter((p) => p.archive?.archived).length}
+                  </button>
+                </div>
+              ) : (
+                <div className={s.projectHeading}>
+                  Проекты <span>{items.length}</span>
+                </div>
+              )}
+              <div ref={rows} className={s.projectRows}>
                 {!items.length && <p>В архиве пока пусто</p>}
                 {items.map((x) =>
                   archive ? (
@@ -146,17 +189,24 @@ export function ProjectMenu({
                       disabled={busy}
                       aria-current={x.projectId === project?.projectId}
                       onClick={() => {
-                        select(x.projectId)
                         close()
+                        if (x.projectId !== project?.projectId) {
+                          select(x.projectId)
+                          // The workspace remounts when its project changes.
+                          requestAnimationFrame(() =>
+                            document.getElementById('project-switcher')?.focus(),
+                          )
+                        }
                       }}
                     >
+                      {x.projectId === project?.projectId ? <FolderOpen /> : <Folder />}
                       <span>{x.name}</span>
                       {x.projectId === project?.projectId && <Check />}
                     </button>
                   ),
                 )}
               </div>
-              {!archive && project && (
+              {canArchive && !archive && project && (
                 <button ref={archiveButton} disabled={busy} onClick={() => ask(true)}>
                   <Archive />
                   Архивировать проект

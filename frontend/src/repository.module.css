@@ -10,7 +10,7 @@
 }
 .source select,
 .pair select {
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--edge);
   border-radius: 9px;
   padding: 10px;
   background: var(--panel);

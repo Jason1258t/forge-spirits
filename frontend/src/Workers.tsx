@@ -1,3 +1,4 @@
+import { SpiritScene } from './SpiritScene'
 import { useEffect, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient, queryOptions } from '@tanstack/react-query'
 import { ChevronRight, Cpu, ListOrdered, Pause, Play, Square, Radio, Waypoints } from 'lucide-react'
@@ -25,7 +26,7 @@ export function Roster({
       <h3>{omit ? 'Другие исполнители' : 'Исполнители'}</h3>
       {others.map((w) => (
         <button className={s.person} key={w.workerId} onClick={() => pick(w.workerId)}>
-          <Spirit id={w.workerId} size={29} />
+          <Spirit id={w.workerId} size={24} />
           <b>{w.name}</b>
           <Online w={w} />
           <ChevronRight size={15} />
@@ -274,13 +275,7 @@ export function WorkerCard({
           </button>
         )}
       </div>
-      <div className={s.sky}>
-        <Spirit id={id} size={60} />
-      </div>
-      <div className={s.between}>
-        <h2>{w.name}</h2>
-        <Online w={w} />
-      </div>
+      <SpiritScene worker={w} />
       <div className={s.table}>
         <span>
           <Cpu />
