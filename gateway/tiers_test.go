@@ -341,3 +341,18 @@ func TestStepRelayBudgetAndOverride(t *testing.T) {
 		})
 	}
 }
+
+func TestStepRefusesPersistentShellAndSummaryTools(t *testing.T) {
+	for _, summary := range []bool{false, true} {
+		s := stepSession{seen: map[string]bool{}}
+		r := stepReply{summary: summary, id: "call", name: "shell", finish: "tool_calls"}
+		if summary {
+			r.args.WriteString(`{"command":"echo 1"}`)
+		} else {
+			r.args.WriteString(`{"command":"sleep 1","persistent":true}`)
+		}
+		if s.accept(&r, false) {
+			t.Error("unowned shell accepted")
+		}
+	}
+}

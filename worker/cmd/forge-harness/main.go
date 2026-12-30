@@ -260,10 +260,26 @@ func run() error {
 		return err
 	}
 	cfg := harness.Config{Skills: skills, Isolate: *isolate, ID: *id, Binary: *binary, Dir: *dir, Model: c.Model, Format: c.Format, BaseURL: relay.BaseURL, APIKey: relay.Token}
+	// The relay may choose a fallback on the first request. The CLI
+	// profile must fit every eligible advisor before that choice is made.
+	for i, target := range plan {
+		if target.Info == nil || target.Info.Context <= 0 {
+			cfg.ContextTokens = 0
+			break
+		}
+		if i == 0 || target.Info.Context < cfg.ContextTokens {
+			cfg.ContextTokens = target.Info.Context
+		}
+	}
 	if len(steps) > 0 {
+		cfg.AdvisorReply = relay.AdvisorReply
+		cfg.StepContextTokens = map[string]int64{}
 		cfg.StepTiers = map[string]string{}
 		for tier, target := range steps {
 			cfg.StepTiers[tier] = target.Tier
+			if target.Info != nil && target.Info.Context > 0 {
+				cfg.StepContextTokens[tier] = target.Info.Context
+			}
 		}
 	}
 	if cfg.Isolate {
@@ -272,7 +288,8 @@ func run() error {
 			return err
 		}
 	}
-	err = harness.Run(session, cfg, prompt, os.Stdout, os.Stderr)
+	adapter := harness.NewAdapter(cfg)
+	err = adapter.Run(session, prompt, os.Stdout, os.Stderr)
 	if cfg.Isolate {
 		err = errors.Join(err, sandboxchildren.Collect())
 	}

@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"forge.local/gateway/opencode"
+
 	"forge.local/analytics/stream"
 )
 
@@ -178,12 +180,21 @@ type Relay struct {
 	BaseURL, Token string
 	server         *http.Server
 	clients        []*http.Client
-	stepsDone      *atomic.Bool
+	advisorReply   *atomic.Pointer[string]
 }
 
 // StepsComplete reports a delivered final advisor response, never task quality.
 // Check it after Close: OpenCode can exit cleanly after a failed subagent.
-func (r *Relay) StepsComplete() bool { return r.stepsDone != nil && r.stepsDone.Load() }
+func (r *Relay) StepsComplete() bool { return r.advisorReply != nil && r.advisorReply.Load() != nil }
+
+// AdvisorReply returns only the final text flushed to the CLI. This is
+// transient session data, never an analytics sample or a new model call.
+func (r *Relay) AdvisorReply() string {
+	if !r.StepsComplete() {
+		return ""
+	}
+	return *r.advisorReply.Load()
+}
 
 func (r *Relay) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -250,9 +261,9 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 	c := routes[0]
 	advisorCount := len(routes)
 	slots := map[string]int{}
-	var done *atomic.Bool
+	var done *atomic.Pointer[string]
 	if len(steps) > 0 {
-		done = new(atomic.Bool)
+		done = new(atomic.Pointer[string])
 		if c.GatewayID == "" || c.Format != Chat {
 			return nil, ErrInvalid
 		}
@@ -362,7 +373,7 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 		// A CLI may automatically retry errors, even after truncated streams.
 		// Stop this session at the gateway boundary. Only an explicit first
 		// request 429 failover below may advance to another provider.
-		if blocked || done != nil && done.Load() {
+		if blocked || done != nil && done.Load() != nil {
 			deny(http.StatusConflict)
 			return
 		}
@@ -372,9 +383,22 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 			current = slot
 			requestModel = routes[slot].Model
 		}
-		if done != nil && !state.authorize(payload, model, child) {
-			deny(http.StatusForbidden)
-			return
+		action := opencode.Run
+		if done != nil {
+			action = state.authorize(payload, model, child)
+			switch action {
+			case opencode.Deny:
+				deny(http.StatusForbidden)
+				return
+			case opencode.Wait:
+				// OpenCode 2.7 resumes on a job notification. Yield locally without
+				// spending provider budget, emitting inference stats or closing a step.
+				w.Header().Set("Content-Type", "text/event-stream")
+				if _, err := io.WriteString(w, opencode.WaitStream); err != nil || http.NewResponseController(w).Flush() != nil {
+					blocked = true
+				}
+				return
+			}
 		}
 		portable := !child && first && advisorCount > 1 && statelessRequest(b)
 		first = false
@@ -488,13 +512,13 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 			return
 		}
 		if done != nil {
-			reply := stepReply{}
+			reply := stepReply{summary: action == opencode.Compact}
 			meter := meter{start: started, obs: &obs, format: Chat, dispatch: reply.event}
 			if !stream || !reply.read(callCtx, res.Body, &meter) {
 				deny(http.StatusBadGateway)
 				return
 			}
-			if !state.accept(&reply) {
+			if !state.accept(&reply, child) {
 				obs.Outcome = "error"
 				deny(http.StatusForbidden)
 				return
@@ -505,7 +529,15 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 				obs.Outcome = "unknown"
 				return
 			}
-			done.Store(!child && reply.finish == "stop")
+			if action == opencode.Run && !child && reply.finish == "stop" {
+				text := reply.content.String()
+				for _, key := range keys {
+					if key != "" {
+						text = strings.ReplaceAll(text, key, "[REDACTED]")
+					}
+				}
+				done.Store(&text)
+			}
 			return
 		}
 		w.Header().Set("Content-Type", ct)

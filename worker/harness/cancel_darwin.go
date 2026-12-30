@@ -2,6 +2,7 @@ package harness
 
 import (
 	"maps"
+	"os"
 	"syscall"
 	"time"
 
@@ -68,4 +69,47 @@ func killProcessGroup(pgid int) {
 			return
 		}
 	}
+}
+
+// OpenCode can put shell jobs in process groups of their own. Freeze the
+// server before closing its stdin, while PPIDs still identify its children.
+// Never signal a PID reported by a tool or read from the workspace.
+func killServerTree(pid int) {
+	if syscall.Kill(pid, syscall.SIGSTOP) == nil {
+		deadline := time.Now().Add(150 * time.Millisecond)
+		stopped := map[int32]bool{int32(pid): true}
+		var children []unix.KinfoProc
+		for time.Now().Before(deadline) {
+			processes, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Getuid())
+			if err != nil {
+				break
+			}
+			before := len(children)
+			for _, p := range processes {
+				id := p.Proc.P_pid
+				if id <= 1 || stopped[id] || !stopped[p.Eproc.Ppid] {
+					continue
+				}
+				current, err := unix.SysctlKinfoProc("kern.proc.pid", int(id))
+				if err != nil || current.Eproc.Ppid != p.Eproc.Ppid || current.Proc.P_starttime != p.Proc.P_starttime {
+					continue
+				}
+				if syscall.Kill(int(id), syscall.SIGSTOP) == nil {
+					children = append(children, p)
+					stopped[id] = true
+				}
+			}
+			if before == len(children) {
+				break
+			}
+		}
+		for i := len(children) - 1; i >= 0; i-- {
+			p := children[i]
+			current, err := unix.SysctlKinfoProc("kern.proc.pid", int(p.Proc.P_pid))
+			if err == nil && current.Eproc.Ppid == p.Eproc.Ppid && current.Proc.P_starttime == p.Proc.P_starttime {
+				_ = syscall.Kill(int(p.Proc.P_pid), syscall.SIGKILL)
+			}
+		}
+	}
+	killProcessGroup(pid)
 }

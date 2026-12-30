@@ -146,7 +146,12 @@ func TestDelegation(t *testing.T) {
 				}
 				if n == 4 {
 					last := req.Messages[len(req.Messages)-1]
-					if last.Role != "tool" || last.ID != "step" || !bytes.Contains(last.Content, []byte("CHILD_OK")) {
+					// OpenCode 2.1 returns the result in the tool receipt. 2.7
+					// delivers it separately after acknowledging the launch.
+					syncResult := last.Role == "tool" && last.ID == "step"
+					var result string
+					asyncResult := last.Role == "user" && json.Unmarshal(last.Content, &result) == nil && strings.HasPrefix(result, `<background-result kind="subagent"`) && strings.Contains(result, `state="completed"`)
+					if (!syncResult && !asyncResult) || !bytes.Contains(last.Content, []byte("CHILD_OK")) {
 						t.Error("missing native subagent result")
 					}
 				}

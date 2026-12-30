@@ -26,6 +26,10 @@ import (
 // APIKey must be a short-lived relay credential, never an upstream key.
 // Binary is an optional absolute path to a trusted CLI.
 type Config struct {
+	Require                                         Capabilities      // optional requirements checked before launching
+	AdvisorReply                                    func() string     // trusted source of the final response after a CLI output gap
+	ContextTokens                                   int64             // OpenCode model context window, zero if unknown
+	StepContextTokens                               map[string]int64  // indexed by requested minimum tier
 	Skills                                          map[string]string // trusted skill name to complete SKILL.md
 	StepTiers                                       map[string]string // requested minimum to actual tier, OpenCode only
 	ID, BaseURL, Model, Format, APIKey, Dir, Binary string
@@ -57,8 +61,11 @@ func Compatible(id, format string) bool {
 }
 
 func (c Config) validate() error {
-	if len(c.Skills) > 0 && c.ID != "opencode" || len(c.StepTiers) > 0 && (c.ID != "opencode" || c.Format != chat) || !Compatible(c.ID, c.Format) {
+	if !Compatible(c.ID, c.Format) {
 		return errors.New("incompatible harness and API format")
+	}
+	if err := c.checkCapabilities(NewAdapter(c).Capabilities()); err != nil {
+		return err
 	}
 	if !modelID.MatchString(c.Model) || len(c.APIKey) == 0 || len(c.APIKey) > 4096 || strings.ContainsAny(c.APIKey, "\x00\r\n") {
 		return errors.New("invalid model or relay credential")
@@ -123,50 +130,10 @@ func (c Config) prepare(profile string) (*exec.Cmd, error) {
 	var args []string
 	switch c.ID {
 	case "opencode":
-		for name, body := range c.Skills {
-			if !skillName.MatchString(name) || len(body) > 1<<20 || strings.TrimSpace(body) == "" {
-				return nil, errors.New("invalid OpenCode skill")
-			}
-			dir := filepath.Join(profile, "config", "opencode", "skills", name)
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				return nil, err
-			}
-			if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0600); err != nil {
-				return nil, err
-			}
-		}
-		provider := map[string]string{chat: "openai-compatible", responses: "openai-compatible/responses", messages: "anthropic-compatible"}[c.Format]
-		endpoint := c.BaseURL
-		if c.Format == messages {
-			endpoint += "/v1"
-		}
-		agents := map[string]any{"title": map[string]bool{"disabled": true}}
-		models := map[string]any{c.Model: map[string]string{"name": c.Model}}
-		if len(c.StepTiers) > 0 {
-			if err := profiles(c.StepTiers, agents, models); err != nil {
-				return nil, err
-			}
-		}
-		config := map[string]any{
-			"agents": agents,
-			"providers": map[string]any{"forge": map[string]any{
-				"name": "Forge Spirits", "env": []string{"FS_HARNESS_KEY"}, "package": "@opencode/ai/providers/" + provider,
-				"settings": map[string]string{"baseURL": endpoint},
-				"models":   models,
-			}},
-		}
-		// OpenCode exposes its built-in subagents even with no custom agents.
-		if len(c.StepTiers) == 0 {
-			config["permissions"] = []map[string]string{{"action": "subagent", "resource": "*", "effect": "deny"}}
-		}
-		data, err := json.Marshal(config)
+		var err error
+		args, env, err = c.openCodeCommand(profile, env)
 		if err != nil {
 			return nil, err
-		}
-		env = append(env, key, "OPENCODE_CONFIG_CONTENT="+string(data), "OPENCODE_DISABLE_MODELS_FETCH=true", "OPENCODE_DISABLE_PROJECT_CONFIG=true", "OPENCODE_DISABLE_AUTOUPDATE=true")
-		args = []string{"run", "--standalone", "--format", "json", "--title", "Forge Spirits", "--model", "forge/" + c.Model}
-		if len(c.StepTiers) > 0 {
-			args = append(args, "--agent", "forge-advisor")
 		}
 	case "deepseek":
 		api := c.Format
@@ -221,6 +188,10 @@ stream_max_retries=0
 // Run sends the prompt via stdin and forwards the native JSON event stream.
 // A failure may follow a tool effect. No implicit restart or provider fallback.
 func Run(ctx context.Context, c Config, prompt string, stdout, stderr io.Writer) error {
+	return NewAdapter(c).Run(ctx, prompt, stdout, stderr)
+}
+
+func runCLI(ctx context.Context, c Config, prompt string, stdout, stderr io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

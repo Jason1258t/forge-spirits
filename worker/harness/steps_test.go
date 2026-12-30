@@ -78,7 +78,7 @@ data: [DONE]
 		t.Fatal(e)
 	}
 	defer r.Close()
-	cfg := Config{Isolate: true, ID: "opencode", Model: lead.Model, BaseURL: r.BaseURL, APIKey: r.Token, Format: chat, Dir: t.TempDir(), Binary: bin, StepTiers: map[string]string{"B": "B", "C": "B"}}
+	cfg := Config{ContextTokens: 128000, Isolate: true, ID: "opencode", Model: lead.Model, BaseURL: r.BaseURL, APIKey: r.Token, Format: chat, Dir: t.TempDir(), Binary: bin, StepTiers: map[string]string{"B": "B", "C": "B"}}
 	var diag strings.Builder
 	if e := Run(ctx, cfg, "Use the local fixture.", io.Discard, &diag); e != nil || calls.Load() != 5 || !r.StepsComplete() {
 		t.Fatalf("calls=%d err=%v %s", calls.Load(), e, diag.String()[:min(400, diag.Len())])

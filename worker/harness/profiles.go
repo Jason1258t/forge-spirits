@@ -7,7 +7,7 @@ import (
 
 // The native tool takes the profile name. The relay translates the local
 // model alias to the pinned upstream ID and checks it against the profile.
-func profiles(steps map[string]string, agents, models map[string]any) error {
+func profiles(steps map[string]string, windows map[string]int64, agents, models map[string]any) error {
 	permission := func(resource, effect string) map[string]string {
 		return map[string]string{"action": "subagent", "resource": resource, "effect": effect}
 	}
@@ -33,7 +33,7 @@ func profiles(steps map[string]string, agents, models map[string]any) error {
 			return errors.New("ambiguous profile")
 		}
 		available = append(available, name)
-		models[name] = map[string]string{"name": name}
+		models[name] = openCodeModel(name, windows[requested])
 		permissions = append(permissions, permission(name, "allow"))
 		agents[name] = map[string]any{"mode": "subagent", "model": "forge/" + name,
 			"description": "Шаг с минимальным тиром " + requested + ". Назначен тир " + actual + ".",

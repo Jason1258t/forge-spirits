@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"forge.local/gateway/opencode"
 )
 
 // An operator classifies one exact target, independently of its wire revision.
@@ -304,37 +306,52 @@ func confirmed(ctx context.Context, tx *sql.Tx, c Connection, harness string) (b
 // stepSession is owned by the serialized relay. A system marker alone is
 // insufficient: only an accepted advisor tool call opens a child turn.
 type stepSession struct {
-	slots                   map[string]int
-	seen                    map[string]bool
-	child, delegation, tool string
+	slots           map[string]int
+	seen            map[string]bool
+	child           string
+	advisor, worker opencode.Turn
 }
 
-func (s *stepSession) authorize(payload map[string]json.RawMessage, model string, child bool) bool {
+func (s *stepSession) turn(child bool) *opencode.Turn {
+	if child {
+		return &s.worker
+	}
+	return &s.advisor
+}
+
+func (s *stepSession) authorize(payload map[string]json.RawMessage, model string, child bool) opencode.Action {
 	profile := "forge-advisor"
 	if child {
+		if s.child != model {
+			return opencode.Deny
+		}
 		profile = model
 	}
-	if child != (s.child != "") || child && model != s.child {
-		return false
+	var messages []opencode.Message
+	if json.Unmarshal(payload["messages"], &messages) != nil || len(messages) < 1 || messages[0].Role != "system" || !strings.HasPrefix(messages[0].Text(), "Forge Spirits / "+profile+"\n") {
+		return opencode.Deny
 	}
-	var messages []struct {
-		Role    string
-		Content json.RawMessage
-		ID      string `json:"tool_call_id"`
+	turn := s.turn(child)
+	next := *turn
+	action := next.Request(messages[1:])
+	// The advisor may acknowledge a launch or compact its own history while
+	// its child runs. Neither path authorizes another advisor step.
+	if action == opencode.Deny || !child && s.child != "" && action == opencode.Run {
+		return opencode.Deny
 	}
-	var system string
-	if json.Unmarshal(payload["messages"], &messages) != nil || len(messages) == 0 || messages[0].Role != "system" ||
-		json.Unmarshal(messages[0].Content, &system) != nil || !strings.HasPrefix(system, "Forge Spirits / "+profile+"\n") {
-		return false
+	if action == opencode.Compact {
+		delete(payload, "tools")
+		delete(payload, "tool_choice")
+	} else if !s.restrictTools(payload, child) {
+		return opencode.Deny
 	}
-	if s.tool != "" {
-		last := messages[len(messages)-1]
-		if last.Role != "tool" || last.ID != s.tool {
-			return false
-		}
-	}
+	*turn = next
+	return action
+}
+
+func (s *stepSession) restrictTools(payload map[string]json.RawMessage, child bool) bool {
 	// The native schema advertises model overrides, background execution and
-	// session reuse. Offer only the synchronous, launch-scoped subset.
+	// session reuse. Offer only the sequential, launch-scoped subset.
 	var tools []struct {
 		Type     string `json:"type"`
 		Function struct {
@@ -347,8 +364,15 @@ func (s *stepSession) authorize(payload map[string]json.RawMessage, model string
 		return false
 	}
 	hasDelegate := false
-	for i := range tools {
-		fn := &tools[i].Function
+	allowed := tools[:0]
+	for _, tool := range tools {
+		switch tool.Function.Name {
+		case "read", "grep", "glob", "edit", "write", "shell", "skill", "subagent":
+			allowed = append(allowed, tool)
+		default:
+			continue
+		}
+		fn := &allowed[len(allowed)-1].Function
 		if fn.Name != "subagent" {
 			continue
 		}
@@ -361,7 +385,7 @@ func (s *stepSession) authorize(payload map[string]json.RawMessage, model string
 			names = append(names, name)
 		}
 		slices.Sort(names)
-		fn.Description = "Delegate one synchronous step to the profile for its minimum tier."
+		fn.Description = "Delegate one step to the profile for its minimum tier. Wait for its result before the next step."
 		fn.Parameters, _ = json.Marshal(map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"agent", "description", "prompt"},
 			"properties": map[string]any{"agent": map[string]any{"type": "string", "enum": names},
@@ -371,7 +395,7 @@ func (s *stepSession) authorize(payload map[string]json.RawMessage, model string
 	if !child && !hasDelegate {
 		return false
 	}
-	payload["tools"], _ = json.Marshal(tools)
+	payload["tools"], _ = json.Marshal(allowed)
 	return true
 }
 
@@ -382,6 +406,8 @@ type stepReply struct {
 	wire             []byte
 	id, name, finish string
 	args             strings.Builder
+	content          strings.Builder
+	summary          bool
 }
 
 func (r *stepReply) read(ctx context.Context, body io.Reader, m *meter) bool {
@@ -421,8 +447,9 @@ func (r *stepReply) event(raw []byte) bool {
 			Index  int
 			Finish string `json:"finish_reason"`
 			Delta  struct {
-				Legacy json.RawMessage `json:"function_call"`
-				Calls  []struct {
+				Content string
+				Legacy  json.RawMessage `json:"function_call"`
+				Calls   []struct {
 					Index    int
 					ID, Type string
 					Function struct{ Name, Arguments string }
@@ -441,6 +468,7 @@ func (r *stepReply) event(raw []byte) bool {
 		return false
 	}
 	r.finish = c.Finish
+	r.content.WriteString(c.Delta.Content)
 	if len(c.Delta.Calls) == 1 {
 		call := c.Delta.Calls[0]
 		if call.Index != 0 || call.Type != "" && call.Type != "function" || call.ID != "" && r.id != "" || call.Function.Name != "" && r.name != "" {
@@ -453,12 +481,19 @@ func (r *stepReply) event(raw []byte) bool {
 	return true
 }
 
-func (s *stepSession) accept(r *stepReply) bool {
+func (s *stepSession) accept(r *stepReply, child bool) bool {
+	turn := s.turn(child)
 	if r.finish == "stop" && r.id == "" && r.name == "" && r.args.Len() == 0 {
-		s.child, s.tool, s.delegation = "", s.delegation, ""
+		if r.summary {
+			return turn.Checkpoint(r.content.String())
+		}
+		*turn = opencode.Turn{}
+		if child {
+			s.child = ""
+		}
 		return true
 	}
-	if r.finish != "tool_calls" || r.id == "" || len(r.id) > 256 || s.seen[r.id] {
+	if r.summary || r.finish != "tool_calls" || r.id == "" || len(r.id) > 256 || s.seen[r.id] {
 		return false
 	}
 	var args map[string]json.RawMessage
@@ -478,12 +513,17 @@ func (s *stepSession) accept(r *stepReply) bool {
 		if _, ok := s.slots[agent]; !ok {
 			return false
 		}
-		s.child, s.delegation, s.tool = agent, r.id, ""
-	case "read", "grep", "glob", "edit", "write", "shell", "skill":
-		s.tool = r.id
+		s.child = agent
+	case "shell":
+		// Persistent services outlive a step and have no owner in this sandbox.
+		if value, ok := args["persistent"]; ok && string(value) != "false" {
+			return false
+		}
+	case "read", "grep", "glob", "edit", "write", "skill":
 	default:
 		return false
 	}
+	*turn = opencode.NewTurn(r.id, r.name)
 	s.seen[r.id] = true
 	return true
 }
