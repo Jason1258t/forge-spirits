@@ -275,6 +275,14 @@ test('архив сессии · таблица GFM с кодом и локал�
   const text = [
     'Выбранные операции',
     '',
+    'а) Проверить спрос',
+    'б) Выбрать операцию',
+    '',
+    '- [x] Сверить остатки',
+    '- [ ] Выдать порцию',
+    '',
+    '![Картинка](https://example.org/blocked.png)',
+    '',
     '| Row | State (k,p,g,s,r,m,b) | Code | Reasoning |',
     '|---:|---|---|---|',
     '| 1 | (0,0,0,0,4,1,0) | `wait` | **Нет** спроса |',
@@ -293,6 +301,17 @@ test('архив сессии · таблица GFM с кодом и локал�
   await page.goto(host)
   await expect(page.getByText('Архив сессии')).toBeVisible()
   const log = page.getByRole('list', { name: 'Транскрипт' })
+  await expect(log.locator('ol li[data-mark]')).toHaveText([
+    'а) Проверить спрос',
+    'б) Выбрать операцию',
+  ])
+  const checks = log.getByRole('checkbox')
+  await expect(checks).toHaveCount(2)
+  await expect(checks.first()).toBeChecked()
+  await expect(checks.first()).toBeDisabled()
+  await expect(checks.last()).not.toBeChecked()
+  await expect(checks.last()).toBeDisabled()
+  await expect(log.locator('img[src*="blocked.png"]')).toHaveCount(0)
   const table = log.getByRole('table')
   await expect(table.getByRole('columnheader')).toHaveText([
     'Row',

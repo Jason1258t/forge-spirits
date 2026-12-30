@@ -6,6 +6,7 @@ export default function Markdown({ text }: { text: string }) {
   return (
     <StaticMarkdown
       value={text}
+      lists
       urlTransform={(url) => safeURL(url)}
       components={{
         a: ({ href, children }) =>
