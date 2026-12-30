@@ -229,6 +229,12 @@ time {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.select > svg:last-of-type {
+  transition: rotate 180ms var(--ease);
+}
+.select:has(select:open) > svg:last-of-type {
+  rotate: 180deg;
+}
 .select select {
   cursor: pointer;
   position: absolute;
@@ -766,14 +772,20 @@ dialog,
 }
 dialog,
 .projectPopup,
-.footer {
-  background:
+.footer,
+select {
+  --glass-surface:
     radial-gradient(
       ellipse var(--reflection, 230px) 140px at var(--light-x, 12%) 0,
       var(--sheen),
       transparent
     ),
     linear-gradient(125deg, var(--activity), transparent 42%, #ffffff06 86%, #ffffff0c), var(--glass);
+}
+dialog,
+.projectPopup,
+.footer {
+  background: var(--glass-surface);
 }
 dialog > .panel {
   background: transparent;
@@ -1565,7 +1577,7 @@ dialog > p {
   color: var(--soft);
 }
 .projectRows button[aria-current='true'] {
-  background: color-mix(in srgb, var(--iris) 13%, transparent);
+  background: var(--choice-bg);
   color: var(--iris);
 }
 @media (max-width: 740px) {

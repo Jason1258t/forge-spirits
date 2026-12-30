@@ -1,6 +1,7 @@
 :root {
   color-scheme: light;
   --hair: 1px;
+  --choice-bg: color-mix(in srgb, var(--iris) 13%, transparent);
   --glint: #ffffffba;
   --sheen: #ffffff99;
   --field: #ffffff80;
@@ -80,4 +81,14 @@
 
 @media (min-resolution: 2dppx) {
   :root { --hair: 0.5px; }
+}
+
+/* WebKit can skip backdrop compositing on top-layer surfaces. */
+@supports (font: -apple-system-body) {
+  :root { --glass: rgb(255 255 255 / 94%); }
+  :root[data-theme='dark'] { --glass: rgb(29 30 36 / 92%); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root, :root[data-theme='dark'] { --glass: var(--panel); }
 }

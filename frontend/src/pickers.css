@@ -1,0 +1,135 @@
+/* Native pickers live in the top layer, including inside modal dialogs. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    cursor: pointer;
+    gap: 8px;
+    transition:
+      background-color 160ms var(--ease),
+      border-color 160ms var(--ease);
+  }
+  select:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+  select:enabled:is(:hover, :open) {
+    border-color: color-mix(in srgb, var(--iris) 40%, var(--edge));
+  }
+  select::picker-icon {
+    content: '';
+    width: 6px;
+    height: 6px;
+    margin: -3px 4px 0 auto;
+    border: solid var(--muted);
+    border-width: 0 1px 1px 0;
+    rotate: 45deg;
+    flex: none;
+  }
+  select:open::picker-icon {
+    rotate: 225deg;
+    margin-top: 3px;
+  }
+  select::picker(select) {
+    box-sizing: border-box;
+    margin-block: 6px;
+    width: max-content;
+    min-width: min(max(230px, anchor-size(width)), 100vw - 24px);
+    max-width: min(max(340px, anchor-size(width)), 100vw - 24px);
+    max-height: min(428px, 64dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
+    border: var(--hair) solid var(--glint);
+    padding: 7px;
+    border-radius: 14px;
+    box-shadow: var(--floating);
+    background: var(--glass-surface);
+    backdrop-filter: var(--blur);
+    color: var(--ink);
+    font: 500 13px/1.4 var(--sans);
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 33px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+    background: transparent;
+    cursor: pointer;
+    transition:
+      color 140ms var(--ease),
+      background-color 140ms var(--ease);
+  }
+  select option:enabled:not(:checked):hover {
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  select option:checked {
+    background: var(--choice-bg);
+    color: var(--iris);
+  }
+  select option:disabled {
+    color: var(--soft);
+    opacity: 0.7;
+    cursor: not-allowed;
+  }
+  select option:focus-visible {
+    outline: 1px solid var(--iris);
+    outline-offset: -1px;
+  }
+  select option::checkmark {
+    content: '';
+    order: 1;
+    flex: none;
+    margin-left: auto;
+    width: 5px;
+    height: 10px;
+    border: solid currentColor;
+    border-width: 0 1px 1px 0;
+    rotate: 45deg;
+    translate: -3px -1px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    select::picker-icon {
+      transition:
+        rotate 180ms var(--ease),
+        margin-top 180ms var(--ease);
+    }
+    select::picker(select) {
+      opacity: 0;
+      translate: 0 4px;
+      scale: 0.99;
+      transition:
+        opacity 160ms var(--ease),
+        translate 200ms var(--ease),
+        scale 200ms var(--ease),
+        display 200ms allow-discrete,
+        overlay 200ms allow-discrete;
+    }
+    select:open::picker(select) {
+      opacity: 1;
+      translate: 0;
+      scale: 1;
+    }
+    @starting-style {
+      select:open::picker(select) {
+        opacity: 0;
+        translate: 0 4px;
+        scale: 0.99;
+      }
+    }
+  }
+}
