@@ -58,7 +58,7 @@ test('меню проектов на узком экране, выбор с кл
   const menu = page.getByRole('group', { name: 'Проекты' })
   await trigger.click()
   await expect(menu).toBeInViewport({ ratio: 1 })
-  await expect(menu.getByRole('button')).toHaveCount(2)
+  await expect(menu.locator('button[aria-current]')).toHaveCount(7)
   await expect(btn(page, 'Orbit Store')).toHaveAttribute('aria-current', 'true')
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused()

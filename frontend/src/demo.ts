@@ -35,7 +35,15 @@ const artifact = {
   sha256: 'cf1a0d99d523ebd33c88c5fd7e4ca6bfbce040ec28cda080445c177a2c6e3ef2',
   available: true,
 }
-export const projects = [{ projectId: 'orbit', name: 'Orbit Store' }, ...sample.ProjectPage.items]
+export const projects = [
+  { projectId: 'orbit', name: 'Orbit Store' },
+  ...sample.ProjectPage.items,
+  { projectId: 'mobile', name: 'Orbit Mobile' },
+  { projectId: 'atlas', name: 'Atlas API' },
+  { projectId: 'support', name: 'Служба поддержки' },
+  { projectId: 'studio', name: 'Design Studio' },
+  { projectId: 'docs', name: 'Документация' },
+]
 const page = <T>(items: T[]) => ({ items, nextCursor: null })
 function seed(empty: boolean) {
   const card = (
@@ -378,10 +386,15 @@ export function createDemo(
         cursor: 'w' + db.seq,
         modules:
           scenario === 'held' && worker.workerId === 'w1'
-            ? [{
-                id: 'contractor', name: 'Git Contractor', version: '1', health: 'degraded',
-                detail: 'Мест в резерве после прерывания — 1 из 2. Проверьте attempt inspect.',
-              }]
+            ? [
+                {
+                  id: 'contractor',
+                  name: 'Git Contractor',
+                  version: '1',
+                  health: 'degraded',
+                  detail: 'Мест в резерве после прерывания — 1 из 2. Проверьте attempt inspect.',
+                },
+              ]
             : [{ id: 'runner', name: 'Contractor', version: '1.0.0', health: 'ready' }],
         metrics: {
           windowStart: sample.Snapshot.worker.observedAt,

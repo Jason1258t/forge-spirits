@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, Check, ChevronDown, Folder, FolderOpen, Layers3 } from 'lucide-react'
+import {
+  Archive,
+  ArchiveRestore,
+  ChevronDown,
+  Clock3,
+  House,
+  Layers3,
+  ListOrdered,
+  Search,
+  Star,
+} from 'lucide-react'
+import { ProjectRows } from './ProjectRows'
+import { orderedProjects, type ProjectPreferences } from './projectPreferences'
+import c from './projects.module.css'
 import { api } from './api'
 import { demo, type S } from './types'
 import { reflectPointer } from './ui'
@@ -11,8 +24,10 @@ export function ProjectMenu({
   project,
   all,
   select,
+  preferences,
 }: {
   project?: Project
+  preferences: ProjectPreferences
   all: Project[]
   select: (id: string) => void
 }) {
@@ -28,14 +43,48 @@ export function ProjectMenu({
   const [busy, saving] = useState(false)
   const [error, fail] = useState('')
   const canArchive = !demo && all.every((p) => p.archive)
-  const items = all.filter((p) => !!p.archive?.archived === archive)
+  const [favorites, onlyFavorites] = useState(false)
+  const [query, search] = useState('')
+  const { prefs, save } = preferences
+  const active = all.filter((p) => !p.archive?.archived)
+  const starred = active.filter((p) => prefs.favorites.includes(p.projectId))
+  const home = active.find((p) => p.projectId === prefs.home)
+  const recent = prefs.sort === 'recent'
+  const manual = orderedProjects(favorites ? starred : active, prefs.order)
+  const list = archive
+    ? all.filter((p) => p.archive?.archived)
+    : recent
+      ? orderedProjects(
+          manual,
+          Object.keys(prefs.recent).sort((a, b) => prefs.recent[b] - prefs.recent[a]),
+        )
+      : manual
+  const term = query.trim().toLowerCase()
+  const items = list.filter(
+    (p) => p.name.toLowerCase().includes(term) || p.projectId.toLowerCase().includes(term),
+  )
+  function tab(archived: boolean, starred = false) {
+    view(archived)
+    onlyFavorites(starred)
+    search('')
+  }
+  function choose(id: string) {
+    close()
+    select(id)
+    // The workspace remounts when its project changes.
+    requestAnimationFrame(() => document.getElementById('project-switcher')?.focus())
+  }
   function showProjects() {
-    view(!project)
+    tab(!project)
     ask(false)
     toggle(true)
   }
   function focusRow(key: string) {
-    const buttons = Array.from(rows.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
+    const buttons = Array.from(
+      rows.current?.querySelectorAll<HTMLButtonElement>(
+        'button[aria-current]:enabled, button[data-restore]:enabled',
+      ) ?? [],
+    )
     if (!buttons.length) return
     const index = buttons.findIndex((button) => button === document.activeElement)
     const last = buttons.length - 1
@@ -83,6 +132,7 @@ export function ProjectMenu({
       await client.cancelQueries({ queryKey: ['projects'] })
       client.setQueryData(['projects'], fresh)
       if (!archived) select(p.projectId)
+      else if (p.projectId === prefs.home) save({ home: '' })
       close()
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Не удалось обновить проект')
@@ -97,6 +147,7 @@ export function ProjectMenu({
       className={s.projectMenu}
       onKeyDown={(e) => {
         if (confirm || busy) return
+        if (e.target instanceof HTMLInputElement && !['ArrowUp', 'ArrowDown'].includes(e.key)) return
         const { key } = e
         if (key !== 'ArrowDown' && key !== 'ArrowUp' && !(open && (key === 'Home' || key === 'End')))
           return
@@ -151,30 +202,70 @@ export function ProjectMenu({
             </>
           ) : (
             <>
-              {canArchive ? (
-                <div className={s.between}>
+              <div className={c.tabs}>
+                <button
+                  disabled={busy || !project}
+                  aria-pressed={!archive && !favorites}
+                  onClick={() => tab(false)}
+                >
+                  Проекты <span>{active.length}</span>
+                </button>
+                <button
+                  disabled={busy || !project}
+                  aria-pressed={favorites}
+                  onClick={() => tab(false, true)}
+                >
+                  <Star size={13} />
+                  Избранное <span>{starred.length}</span>
+                </button>
+                {canArchive && (
+                  <button disabled={busy} aria-pressed={archive} onClick={() => tab(true)}>
+                    Архив · {all.length - active.length}
+                  </button>
+                )}
+              </div>
+              {all.length > 5 && (
+                <label className={c.search}>
+                  <Search size={14} />
+                  <input
+                    type="search"
+                    aria-label="Поиск проектов"
+                    placeholder="Найти проект"
+                    value={query}
+                    onChange={(e) => search(e.target.value)}
+                  />
+                </label>
+              )}
+              {!archive && active.length > 1 && (
+                <div className={c.sort}>
+                  <button aria-pressed={!recent} onClick={() => save({ sort: 'manual' })}>
+                    <ListOrdered size={14} />
+                    Мой порядок
+                  </button>
                   <button
-                    disabled={busy || !project}
-                    aria-pressed={!archive}
-                    onClick={() => view(false)}
+                    aria-pressed={recent}
+                    title="По последнему открытию проекта или задачи в этом браузере"
+                    onClick={() => save({ sort: 'recent' })}
                   >
-                    Проекты
+                    <Clock3 size={14} />
+                    Недавние
                   </button>
-                  <button disabled={busy} aria-pressed={archive} onClick={() => view(true)}>
-                    Архив · {all.filter((p) => p.archive?.archived).length}
-                  </button>
-                </div>
-              ) : (
-                <div className={s.projectHeading}>
-                  Проекты <span>{items.length}</span>
                 </div>
               )}
               <div ref={rows} className={s.projectRows}>
-                {!items.length && <p>В архиве пока пусто</p>}
-                {items.map((x) =>
-                  archive ? (
+                {!items.length ? (
+                  <p>
+                    {term
+                      ? 'Проект не найден'
+                      : archive
+                        ? 'В архиве пока пусто'
+                        : 'Нажмите звезду рядом с проектом, чтобы добавить его в избранное.'}
+                  </p>
+                ) : archive ? (
+                  items.map((x) => (
                     <button
                       key={x.projectId}
+                      data-restore
                       disabled={busy}
                       aria-label={'Вернуть ' + x.name}
                       title="Вернуть из архива"
@@ -183,29 +274,33 @@ export function ProjectMenu({
                       <span>{x.name}</span>
                       <ArchiveRestore />
                     </button>
-                  ) : (
-                    <button
-                      key={x.projectId}
-                      disabled={busy}
-                      aria-current={x.projectId === project?.projectId}
-                      onClick={() => {
-                        close()
-                        if (x.projectId !== project?.projectId) {
-                          select(x.projectId)
-                          // The workspace remounts when its project changes.
-                          requestAnimationFrame(() =>
-                            document.getElementById('project-switcher')?.focus(),
-                          )
-                        }
-                      }}
-                    >
-                      {x.projectId === project?.projectId ? <FolderOpen /> : <Folder />}
-                      <span>{x.name}</span>
-                      {x.projectId === project?.projectId && <Check />}
-                    </button>
-                  ),
+                  ))
+                ) : (
+                  <ProjectRows
+                    key={String(favorites) + prefs.sort + term}
+                    items={items}
+                    current={project?.projectId}
+                    manual={!favorites && !recent && !term}
+                    choose={choose}
+                    preferences={preferences}
+                  />
                 )}
               </div>
+              {!archive && (
+                <div className={c.defaultNote}>
+                  <House size={13} />
+                  {home ? (
+                    <>
+                      При входе <strong title={home.name}>{home.name}</strong>
+                    </>
+                  ) : (
+                    'Выберите проект для входа'
+                  )}
+                </div>
+              )}
+              {preferences.temporary && (
+                <p role="status">Браузер не сохранил настройки. Они действуют до перезагрузки.</p>
+              )}
               {canArchive && !archive && project && (
                 <button ref={archiveButton} disabled={busy} onClick={() => ask(true)}>
                   <Archive />

@@ -1,5 +1,6 @@
 import spirit from './mark.svg?no-inline'
 import { ProjectMenu } from './ProjectMenu'
+import { useProjectPreferences, type ProjectPreferences } from './projectPreferences'
 import { Repositories } from './Repositories'
 import { Office } from './Office'
 import { createRoot } from 'react-dom/client'
@@ -130,7 +131,13 @@ function Pending() {
 }
 function App() {
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
-  const [id, select] = useState('')
+  const preferences = useProjectPreferences()
+  // Resolve the default once. Choosing a new home should not switch an open workspace.
+  const [id, setId] = useState(preferences.prefs.home)
+  function select(id: string) {
+    preferences.visit(id)
+    setId(id)
+  }
   if (projects.error) return <ErrorBox error={projects.error} retry={projects.refetch} />
   if (!projects.data) return <Loading />
   const all = projects.data.items
@@ -138,16 +145,24 @@ function App() {
   const project = active.find((p) => p.projectId === id) ?? active[0]
 
   return (
-    <Workspace key={project?.projectId ?? 'no-project'} project={project} all={all} select={select} />
+    <Workspace
+      key={project?.projectId ?? 'no-project'}
+      project={project}
+      all={all}
+      select={select}
+      preferences={preferences}
+    />
   )
 }
 function Workspace({
   project,
   all,
   select,
+  preferences,
 }: {
   project?: S['Project']
   all: S['Project'][]
+  preferences: ProjectPreferences
   select: (id: string) => void
 }) {
   const p = project?.projectId ?? ''
@@ -184,6 +199,7 @@ function Workspace({
     if (!id && current) set(current)
   }, [current, id])
   function open(t: string) {
+    preferences.visit(p)
     set(t)
     show(true)
     view('tasks')
@@ -257,7 +273,7 @@ function Workspace({
             <span>Forge Spirits</span>
           </div>
           {all.length > 0 && (workspace || (!demo && section === 'office')) && (
-            <ProjectMenu project={project} all={all} select={select} />
+            <ProjectMenu project={project} all={all} select={select} preferences={preferences} />
           )}
           {!demo && workspace && (
             <button

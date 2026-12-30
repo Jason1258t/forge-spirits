@@ -1511,7 +1511,7 @@ dialog > p {
   z-index: 20;
   top: calc(100% + 8px);
   left: 0;
-  width: min(286px, calc(100vw - 24px));
+  width: min(368px, calc(100vw - 24px));
   border: var(--hair) solid var(--glint);
   border-radius: 14px;
   box-shadow: var(--floating);
@@ -1529,56 +1529,27 @@ dialog > p {
 .projectPopup [role='alert'] {
   color: var(--danger);
 }
-.projectPopup [aria-pressed='true'] {
-  background: var(--tint);
-  color: var(--iris);
-}
-.projectHeading {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  padding: 2px 8px 1px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.projectHeading span {
-  color: var(--soft);
-  font-size: 11px;
-}
 .projectRows {
-  margin-top: 8px;
+  margin-top: 6px;
   padding-top: 6px;
   border-top: var(--hair) solid var(--edge);
+}
+.projectRows > p {
+  padding: 8px;
+}
+.projectRows:has([data-restore]) {
   max-height: 42dvh;
   overflow: auto;
 }
-.projectRows:has(+ button) {
-  margin-bottom: 6px;
-  padding-bottom: 6px;
-  border-bottom: var(--hair) solid var(--edge);
-}
-.projectRows button {
+.projectRows > button {
   width: 100%;
   text-align: left;
+  justify-content: space-between;
   color: var(--ink);
-  min-height: 33px;
   padding: 6px 9px;
-  line-height: 1.4;
-}
-.projectRows button span {
-  flex: 1;
-  min-width: 0;
 }
 .projectRows button:focus-visible {
   outline-offset: -2px;
-}
-.projectRows [aria-current='false'] svg {
-  color: var(--soft);
-}
-.projectRows button[aria-current='true'] {
-  background: var(--choice-bg);
-  color: var(--iris);
 }
 @media (max-width: 740px) {
   .projectMenu {
