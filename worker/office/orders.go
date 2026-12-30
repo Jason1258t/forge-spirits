@@ -17,26 +17,27 @@ type Event struct {
 }
 
 type Order struct {
-	Project     string    `json:"project"`
-	ID          string    `json:"id"`
-	Kind        string    `json:"kind"`
-	Sender      string    `json:"sender"`
-	SenderRole  Member    `json:"senderRole"`
-	Target      string    `json:"target"`
-	TargetRole  Member    `json:"targetRole"`
-	Destination string    `json:"destination,omitempty"`
-	Verdict     string    `json:"verdict,omitempty"`
-	Subject     string    `json:"subject"`
-	Expected    string    `json:"expected"`
-	Priority    int       `json:"priority"`
-	Deadline    time.Time `json:"deadline"`
-	Task        string    `json:"task,omitempty"`
-	Attempt     string    `json:"attempt,omitempty"`
-	Parent      string    `json:"parent,omitempty"`
-	Sources     []string  `json:"sources,omitempty"`
-	Previous    string    `json:"previous,omitempty"`
-	State       string    `json:"state"`
-	History     []Event   `json:"history"`
+	ReportThread string    `json:"reportThread,omitempty"`
+	Project      string    `json:"project"`
+	ID           string    `json:"id"`
+	Kind         string    `json:"kind"`
+	Sender       string    `json:"sender"`
+	SenderRole   Member    `json:"senderRole"`
+	Target       string    `json:"target"`
+	TargetRole   Member    `json:"targetRole"`
+	Destination  string    `json:"destination,omitempty"`
+	Verdict      string    `json:"verdict,omitempty"`
+	Subject      string    `json:"subject"`
+	Expected     string    `json:"expected"`
+	Priority     int       `json:"priority"`
+	Deadline     time.Time `json:"deadline"`
+	Task         string    `json:"task,omitempty"`
+	Attempt      string    `json:"attempt,omitempty"`
+	Parent       string    `json:"parent,omitempty"`
+	Sources      []string  `json:"sources,omitempty"`
+	Previous     string    `json:"previous,omitempty"`
+	State        string    `json:"state"`
+	History      []Event   `json:"history"`
 }
 
 var digest = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -62,6 +63,39 @@ func (x *session) get(id string) (*Order, error) {
 		return nil, ErrDenied
 	}
 	return &o, nil
+}
+
+// Knowing the thread ID conveys no access. Check membership again on each
+// order because a schedule can outlive a role or supervisor change.
+func (x *session) reports(id string) ([]Order, error) {
+	anchor, err := x.get(id)
+	if err != nil {
+		return nil, err
+	}
+	if anchor.ReportThread == "" {
+		return nil, ErrInvalid
+	}
+	rows, err := x.Query(`select body from orders where project=$1 and body->>'reportThread'=$2
+ and (sender=$3 or recipient=$4) order by rowid desc limit 200`, x.project, anchor.ReportThread, x.actor, x.actor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Order
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var o Order
+		if err = json.Unmarshal(raw, &o); err != nil {
+			return nil, err
+		}
+		if o.Project == x.project && o.ReportThread == anchor.ReportThread && x.participant(&o) {
+			out = append(out, o)
+		}
+	}
+	return out, rows.Err()
 }
 
 func (x *session) inbox() ([]Order, error) {
@@ -178,7 +212,7 @@ func (x *session) issue(r Request) (*Order, error) {
 			}
 		}
 	}
-	o := &Order{Project: x.project, ID: r.ID, Kind: r.Kind, Sender: x.actor, SenderRole: x.member, Target: r.Target, TargetRole: target,
+	o := &Order{ReportThread: r.reportThread, Project: x.project, ID: r.ID, Kind: r.Kind, Sender: x.actor, SenderRole: x.member, Target: r.Target, TargetRole: target,
 		Subject: r.Subject, Destination: r.Destination, Expected: r.Expected, Deadline: r.Deadline.UTC(), Priority: r.Priority, Attempt: r.Attempt, Task: r.Task, Parent: r.Parent,
 		Sources: r.Sources, State: "issued", History: []Event{{At: x.at, Actor: x.actor, State: "issued"}}}
 	if o.Kind == "review" {

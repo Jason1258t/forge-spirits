@@ -113,7 +113,27 @@ function Filter({
 function Orders({ rows, generatedAt }: { rows: Operations['orders']; generatedAt: string }) {
   const [kind, pick] = useState('')
   const [state, choose] = useState('')
-  const filtered = rows.filter((r) => (!kind || r.kind === kind) && (!state || r.state === state))
+  const [thread, selectThread] = useState('')
+  const reports = new Map<string, { label: string; count: number; unknown: boolean }>()
+  for (const row of rows) {
+    const id = row.reportThread
+    if (!id) continue
+    const group = reports.get(id) ?? {
+      label: `${kindLabel(row.kind)} · ${row.target} · ${id.slice(8, 16)}`,
+      count: 0,
+      unknown: false,
+    }
+    group.count++
+    group.unknown ||= row.state === 'unknown'
+    reports.set(id, group)
+  }
+  const active = reports.has(thread) ? thread : ''
+  const filtered = rows.filter(
+    (r) =>
+      (!active || r.reportThread === active) &&
+      (!kind || r.kind === kind) &&
+      (!state || r.state === state),
+  )
   return (
     <Panel title="Ордера" icon={ListChecks} count={filtered.length}>
       {rows.length > 0 && (
@@ -134,11 +154,25 @@ function Orders({ rows, generatedAt }: { rows: Operations['orders']; generatedAt
             options={[...rows.map((r) => r.state), ...(state ? [state] : [])]}
             display={stateLabel}
           />
-          {(kind || state) && (
+          {reports.size > 0 && (
+            <Filter
+              label="Ветка отчётов"
+              all="Все ордера и ветки отчётов"
+              value={active}
+              change={selectThread}
+              options={[...reports.keys()]}
+              display={(id) => {
+                const group = reports.get(id)!
+                return `${group.label} (${group.count})${group.unknown ? ' · Исход неизвестен' : ''}`
+              }}
+            />
+          )}
+          {(kind || state || active) && (
             <button
               onClick={() => {
                 pick('')
                 choose('')
+                selectThread('')
               }}
             >
               Сбросить
@@ -197,7 +231,7 @@ function Summary({ data }: { data: Operations }) {
   const term = text.toLowerCase().trim()
   const match = (...values: string[]) => values.some((v) => v.toLowerCase().includes(term))
   const orders = data.orders.filter((v) =>
-    match(v.id, v.target, v.kind, kindLabel(v.kind), v.state, stateLabel(v.state)),
+    match(v.id, v.reportThread ?? '', v.target, v.kind, kindLabel(v.kind), v.state, stateLabel(v.state)),
   )
   const modules = data.modules.filter((v) => match(v.id, v.version, v.state, moduleLabel(v.state)))
   const routes = data.routes.filter((v) =>
@@ -229,7 +263,7 @@ function Summary({ data }: { data: Operations }) {
       ) : (
         <div className={o.grid}>
           <div className={o.stack}>
-            {(!term || orders.length > 0) && <Orders rows={orders} generatedAt={data.generatedAt} />}
+            {(!term || orders.length > 0) && <Orders key={data.projectId} rows={orders} generatedAt={data.generatedAt} />}
             {(!term || routes.length > 0) && (
               <Panel title="Маршрутизация" count={routes.length} icon={Route}>
                 {!routes.length && <p className={o.blank}>Нет маршрутов</p>}

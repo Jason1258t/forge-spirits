@@ -251,3 +251,94 @@ func TestPeriodicReceiptAfterRevocation(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestScheduledReports(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "office")
+	s := fixture(t, dir, roster(t))
+	now := time.Now().UTC()
+	s.now = func() time.Time { return now }
+	p := periodicPlan()
+	first := pass(t, s, p).Periodic[0]
+	ok(t, s, p.Supervisor, issue("manual", "documentation", "alice", "health"))
+	s.Close()
+	s = fixture(t, dir, roster(t))
+	now = now.Add(3 * time.Minute)
+	s.now = func() time.Time { return now }
+	p.Periodic[0].EverySeconds = 120
+	second := pass(t, s, p).Periodic[0]
+	req := Request{Action: "reports", ID: first}
+	for _, actor := range []string{"alice", p.Supervisor} {
+		rows := ok(t, s, actor, req).Reports
+		if len(rows) != 2 || rows[0].ID != second || rows[1].ID != first || rows[0].History[3].Text == "" {
+			t.Fatal(rows)
+		}
+	}
+	fails(t, s, "bob", req, ErrDenied)
+	fails(t, s, "alice", Request{Action: "reports", ID: "manual"}, ErrInvalid)
+	req.Project = "other"
+	fails(t, s, "alice", req, ErrDenied)
+	now = now.Add(3 * time.Minute)
+	p.Periodic[0].ID = "different"
+	third := pass(t, s, p).Periodic[0]
+	if len(ok(t, s, "alice", Request{Action: "reports", ID: third}).Reports) != 1 {
+		t.Fatal("merged schedules")
+	}
+}
+
+func TestDeskFailureIsolation(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "office")
+	s := fixture(t, dir, roster(t))
+	p := periodicPlan()
+	p.RequireDesk = true
+	p.Bindings = append(p.Bindings, Binding{"bob", "documentation", "health", "order-audit"})
+	for _, actor := range []string{"alice", "bob"} {
+		ok(t, s, p.Supervisor, issue(actor, "documentation", actor, "health"))
+	}
+	desk := ok(t, s, "alice", Request{Action: "desk"}).Directory
+	if err := os.Remove(desk); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(desk, []byte("occupied"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := pass(t, s, p)
+	if len(r.Unavailable) != 1 || r.Unavailable[0].Actor != "alice" || len(r.Submitted) != 2 || r.Submitted[1] != "bob" || len(r.Unknown) != 0 || len(r.Periodic) != 1 {
+		t.Fatal(r)
+	}
+	if o := ok(t, s, "alice", Request{Action: "show", ID: "alice"}).Order; o.State != "issued" || len(o.History) != 1 {
+		t.Fatal(o)
+	}
+	if err := os.Remove(desk); err != nil {
+		t.Fatal(err)
+	}
+	r = pass(t, s, p)
+	if len(r.Unavailable) != 0 || len(r.Submitted) != 2 || r.Submitted[1] != "alice" || len(r.Periodic) != 1 {
+		t.Fatal(r)
+	}
+}
+
+func TestProbeBeforeAudit(t *testing.T) {
+	s := fixture(t, filepath.Join(t.TempDir(), "office"), roster(t))
+	p := plan()
+	calls := 0
+	probe := func(ctx context.Context, project string, b Binding) error {
+		calls++
+		if _, ok := ctx.Deadline(); !ok || project != p.Project {
+			t.Fatal("unscoped probe")
+		}
+		if b.Actor == "alice" {
+			return errors.New("private reason")
+		}
+		return nil
+	}
+	if _, err := s.DispatchWithProbe(t.Context(), "alice", p, s.LocalAdapters(), probe); !errors.Is(err, ErrDenied) || calls != 0 {
+		t.Fatal(err, calls)
+	}
+	r, err := s.DispatchWithProbe(t.Context(), p.Supervisor, p, s.LocalAdapters(), probe)
+	if err != nil || len(r.Unavailable) != 1 || len(r.Audits)+len(r.Unknown) != 0 || calls != 2 {
+		t.Fatal(r, err)
+	}
+	if r = pass(t, s, p); len(r.Audits) != 1 || len(ok(t, s, "alice", Request{Action: "reports", ID: r.Audits[0]}).Reports) != 1 {
+		t.Fatal(r)
+	}
+}

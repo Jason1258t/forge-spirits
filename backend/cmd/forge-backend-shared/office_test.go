@@ -148,7 +148,7 @@ func TestOfficePostgresPanel(t *testing.T) {
 	check(t, err)
 	var data struct {
 		ProjectID string
-		Orders    []struct{ ID, State string }
+		Orders    []struct{ ID, State, ReportThread string }
 	}
 	if res.StatusCode != 200 || json.Unmarshal(raw, &data) != nil || data.ProjectID != "site" || len(data.Orders) != 1 || data.Orders[0].ID != "fact" || data.Orders[0].State != "running" {
 		t.Fatal("wrong operations projection", res.StatusCode)
@@ -171,6 +171,19 @@ func TestOfficePostgresPanel(t *testing.T) {
 			t.Fatal("unexpected audit dispatch")
 		}
 	}
+	check(t, os.WriteFile(plan, []byte(fmt.Sprintf(`{"uid":%d,"project":"site","supervisor":"supervisor","requireDesk":true,"bindings":[{"actor":"alice","kind":"documentation","subject":"health","adapter":"order-audit"}],"periodic":[{"id":"private-schedule","actor":"alice","kind":"documentation","subject":"health","everySeconds":600}]}`, os.Geteuid())), 0600))
+	_, err = run(writer, "supervisor", "", "-dispatch", plan)
+	check(t, err)
+	res, err = srv.Client().Do(req)
+	check(t, err)
+	defer res.Body.Close()
+	raw, err = io.ReadAll(res.Body)
+	check(t, err)
+	if res.StatusCode != 200 || json.Unmarshal(raw, &data) != nil || len(data.Orders) != 3 || !strings.HasPrefix(data.Orders[0].ReportThread, "reports-") || data.Orders[1].ReportThread != "" || strings.Contains(string(raw), "private-schedule") || strings.Contains(string(raw), "history") {
+		t.Fatal("wrong scheduled projection", res.StatusCode)
+	}
+	_, err = run(writer, "alice", fmt.Sprintf(`{"project":"site","action":"reports","id":%q}`, data.Orders[0].ID))
+	check(t, err)
 	output, err := run(writer, "supervisor", "disposable", "-dispatch", plan, "-cache-put", "cache")
 	check(t, err)
 	if !strings.Contains(output, `"sha256":`) {

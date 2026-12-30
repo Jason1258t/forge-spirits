@@ -20,7 +20,11 @@ export function operationsSnapshot(data: Operations): Operations {
     !text(data.projectId) ||
     !collection(
       data.orders,
-      (o) => [o.id, o.kind, o.state, o.target].every(text) && timestamp(o.deadline),
+      (o) =>
+        [o.id, o.kind, o.state, o.target].every(text) &&
+        timestamp(o.deadline) &&
+        (o.reportThread === undefined ||
+          (text(o.reportThread) && /^reports-[a-f0-9]{32}$/.test(o.reportThread))),
     ) ||
     !collection(data.modules, (m) => [m.id, m.version, m.state].every(text)) ||
     !collection(

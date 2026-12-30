@@ -106,3 +106,34 @@ test('office · read-only API, missing module, invalid snapshot, recovery and re
   await expect(table(page)).toHaveCount(0)
   expect(requests).toEqual(['GET', 'GET', 'GET', 'GET'])
 })
+
+test('office · isolate scheduled reports from manual orders and other schedules', async ({ page }) => {
+  const thread = 'reports-' + 'a'.repeat(32)
+  const base = { target: 'alice', kind: 'documentation', state: 'submitted', deadline: '2026-12-30T10:00:00Z' }
+  const snapshot: Operations = {
+    projectId: 'site', generatedAt: base.deadline, modules: [], policies: [], routes: [],
+    orders: [
+      { ...base, id: 'later', reportThread: thread, state: 'unknown' },
+      { ...base, id: 'manual' },
+      { ...base, id: 'other', reportThread: 'reports-' + 'b'.repeat(32) },
+      { ...base, id: 'earlier', reportThread: thread },
+    ],
+  }
+  await page.route('**/api/v1/**', (r) =>
+    r.fulfill({ json: r.request().url().endsWith('/operations') ? snapshot : { items: [], nextCursor: null } }),
+  )
+  await page.setViewportSize({ width: 320, height: 820 })
+  await page.goto('http://127.0.0.1:5189/')
+  await open(page)
+  const filter = page.getByLabel('Ветка отчётов')
+  await expect(filter).toContainText('aaaaaaaa (2) · Исход неизвестен')
+  await filter.selectOption(thread)
+  await expect(table(page).locator('tbody tr')).toHaveCount(2)
+  await expect(table(page).locator('tbody tr').first()).toContainText('later')
+  await expect(table(page)).toContainText('earlier')
+  expect(await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
+  await page.getByLabel('Состояние ордера').selectOption('unknown')
+  await expect(table(page).locator('tbody tr')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Сбросить', exact: true }).click()
+  await expect(table(page).locator('tbody tr')).toHaveCount(4)
+})

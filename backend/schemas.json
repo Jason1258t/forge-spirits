@@ -1422,6 +1422,10 @@
                 "deadline": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "reportThread": {
+                  "type": "string",
+                  "pattern": "^reports-[a-f0-9]{32}$"
                 }
               }
             }

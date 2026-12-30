@@ -46,9 +46,9 @@ create table forge_office.office_dispatch_receipts(
  checksum bytea not null check(length(checksum)=32), rowid bigint generated always as identity,
  unique(project,order_id), foreign key(project,order_id) references forge_office.orders
 );
-create view forge_office.dashboard with (security_barrier=true) as
+create or replace view forge_office.dashboard with (security_barrier=true) as
  select project,rowid,json_build_object('project',project,'id',id,'kind',body->>'kind',
- 'target',recipient,'state',body->>'state','deadline',body->>'deadline') as body from forge_office.orders;
+ 'reportThread',body->>'reportThread','target',recipient,'state',body->>'state','deadline',body->>'deadline') as body from forge_office.orders;
 
 grant usage on schema forge_office to forge_office_runtime,forge_office_reader;
 grant select on forge_office.metadata to forge_office_runtime,forge_office_reader;

@@ -53,31 +53,33 @@ type Config struct {
 }
 
 type Request struct {
-	Action      string    `json:"action"`
-	Project     string    `json:"project"`
-	ID          string    `json:"id,omitempty"`
-	Key         string    `json:"key,omitempty"`
-	Kind        string    `json:"kind,omitempty"`
-	Target      string    `json:"target,omitempty"`
-	Destination string    `json:"destination,omitempty"`
-	Verdict     string    `json:"verdict,omitempty"`
-	Subject     string    `json:"subject,omitempty"`
-	Task        string    `json:"task,omitempty"`
-	Attempt     string    `json:"attempt,omitempty"`
-	Parent      string    `json:"parent,omitempty"`
-	Deadline    time.Time `json:"deadline,omitempty"`
-	Priority    int       `json:"priority,omitempty"`
-	Expected    string    `json:"expected,omitempty"`
-	Sources     []string  `json:"sources,omitempty"`
-	Text        string    `json:"text,omitempty"`
-	Evidence    string    `json:"evidence,omitempty"`
-	Scope       string    `json:"scope,omitempty"`
-	Exception   bool      `json:"exception,omitempty"`
-	Query       string    `json:"query,omitempty"`
-	Budget      int       `json:"budget,omitempty"`
+	reportThread string    // only the dispatcher may link scheduled orders
+	Action       string    `json:"action"`
+	Project      string    `json:"project"`
+	ID           string    `json:"id,omitempty"`
+	Key          string    `json:"key,omitempty"`
+	Kind         string    `json:"kind,omitempty"`
+	Target       string    `json:"target,omitempty"`
+	Destination  string    `json:"destination,omitempty"`
+	Verdict      string    `json:"verdict,omitempty"`
+	Subject      string    `json:"subject,omitempty"`
+	Task         string    `json:"task,omitempty"`
+	Attempt      string    `json:"attempt,omitempty"`
+	Parent       string    `json:"parent,omitempty"`
+	Deadline     time.Time `json:"deadline,omitempty"`
+	Priority     int       `json:"priority,omitempty"`
+	Expected     string    `json:"expected,omitempty"`
+	Sources      []string  `json:"sources,omitempty"`
+	Text         string    `json:"text,omitempty"`
+	Evidence     string    `json:"evidence,omitempty"`
+	Scope        string    `json:"scope,omitempty"`
+	Exception    bool      `json:"exception,omitempty"`
+	Query        string    `json:"query,omitempty"`
+	Budget       int       `json:"budget,omitempty"`
 }
 
 type Result struct {
+	Reports   []Order       `json:"reports,omitempty"`
 	Recovery  *RecoveryPage `json:"recovery,omitempty"`
 	Context   *Brief        `json:"context,omitempty"`
 	Order     *Order        `json:"order,omitempty"`
@@ -270,7 +272,7 @@ func (s *Store) Do(ctx context.Context, actor string, r Request) (Result, error)
 	}
 	readOnly := false
 	switch r.Action {
-	case "search", "export", "assignment", "recovery", "context", "inbox", "show":
+	case "search", "export", "assignment", "recovery", "context", "inbox", "show", "reports":
 		readOnly = true
 	default:
 		release, e := s.writeTurn(ctx)
@@ -300,6 +302,8 @@ func (s *Store) Do(ctx context.Context, actor string, r Request) (Result, error)
 		result.Context, err = x.brief()
 	case "inbox":
 		result.Inbox, err = x.inbox()
+	case "reports":
+		result.Reports, err = x.reports(r.ID)
 	case "show":
 		result.Order, err = x.get(r.ID)
 	default:

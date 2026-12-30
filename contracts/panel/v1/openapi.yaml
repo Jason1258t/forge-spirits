@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Forge Spirits Panel
-  version: 1.1.9
+  version: 1.1.11
   description: Proposed v1. Project tasks via TaskService, execution projections and worker commands.
     See README for stream and failure semantics.
 servers:
@@ -1688,6 +1688,7 @@ components:
               state: {$ref: '#/components/schemas/OperationIdentifier'}
               target: {$ref: '#/components/schemas/OperationIdentifier'}
               deadline: {type: string, format: date-time}
+              reportThread: {type: string, pattern: '^reports-[a-f0-9]{32}$'}
         modules:
           type: array
           maxItems: 256

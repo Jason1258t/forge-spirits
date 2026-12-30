@@ -129,6 +129,8 @@ func modules(path string) ([]item, error) {
 	return out, nil
 }
 
+var threadID = regexp.MustCompile(`^reports-[a-f0-9]{32}$`)
+
 func (s *Source) Snapshot(ctx context.Context) (any, error) {
 	rows, err := s.ledger.Dashboard(ctx, s.project)
 	if err != nil {
@@ -139,7 +141,14 @@ func (s *Source) Snapshot(ctx context.Context) (any, error) {
 		if o.Project != s.project {
 			return nil, office.ErrDenied
 		}
-		orders = append(orders, item{"id": o.ID, "kind": o.Kind, "target": o.Target, "state": o.State, "deadline": o.Deadline.UTC()})
+		row := item{"id": o.ID, "kind": o.Kind, "target": o.Target, "state": o.State, "deadline": o.Deadline.UTC()}
+		if o.ReportThread != "" {
+			if !threadID.MatchString(o.ReportThread) {
+				return nil, errDashboard
+			}
+			row["reportThread"] = o.ReportThread
+		}
+		orders = append(orders, row)
 	}
 	mods, err := modules(s.profile)
 	if err != nil {

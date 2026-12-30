@@ -11,11 +11,12 @@ import (
 
 // Plan is an operator-controlled allowlist. It must not be built from orders.
 type Plan struct {
-	Project    string     `json:"project"`
-	Supervisor string     `json:"supervisor"`
-	Bindings   []Binding  `json:"bindings"`
-	Audits     []Audit    `json:"audits"`
-	Periodic   []Periodic `json:"periodic,omitempty"`
+	RequireDesk bool       `json:"requireDesk,omitempty"`
+	Project     string     `json:"project"`
+	Supervisor  string     `json:"supervisor"`
+	Bindings    []Binding  `json:"bindings"`
+	Audits      []Audit    `json:"audits"`
+	Periodic    []Periodic `json:"periodic,omitempty"`
 }
 
 type Binding struct {
@@ -39,11 +40,12 @@ type Job struct {
 type Finding struct{ Text, Evidence string }
 type Adapter func(context.Context, Job) (Finding, error)
 type DispatchResult struct {
-	Audits    []string `json:"audits,omitempty"`
-	Periodic  []string `json:"periodic,omitempty"`
-	Submitted []string `json:"submitted,omitempty"`
-	Recovered []string `json:"recovered,omitempty"`
-	Unknown   []string `json:"unknown,omitempty"`
+	Unavailable []Binding `json:"unavailable,omitempty"`
+	Audits      []string  `json:"audits,omitempty"`
+	Periodic    []string  `json:"periodic,omitempty"`
+	Submitted   []string  `json:"submitted,omitempty"`
+	Recovered   []string  `json:"recovered,omitempty"`
+	Unknown     []string  `json:"unknown,omitempty"`
 }
 type bindingKey struct{ actor, kind, subject string }
 
@@ -94,9 +96,23 @@ func (s *Store) validatePlan(principal string, p Plan, adapters map[string]Adapt
 	return bindings, nil
 }
 
+// Keep report identity independent of the resource cooldown and frequency.
+func reportThread(project, actor, kind, subject, schedule string) string {
+	sum := sha256.Sum256([]byte(project + "/" + actor + "/" + kind + "/" + subject + "/" + schedule))
+	return fmt.Sprintf("reports-%x", sum[:16])
+}
+
 // Dispatch runs one bounded pass. Only the authenticated supervisor may
 // dispatch. The caller must reload the operator policy between passes.
 func (s *Store) Dispatch(ctx context.Context, principal string, p Plan, adapters map[string]Adapter) (DispatchResult, error) {
+	return s.DispatchWithProbe(ctx, principal, p, adapters, nil)
+}
+
+// Probe must be read-only and honor cancellation. It runs in the context
+// of one validated binding. Its error may contain secrets and stays local.
+type Probe func(context.Context, string, Binding) error
+
+func (s *Store) DispatchWithProbe(ctx context.Context, principal string, p Plan, adapters map[string]Adapter, probe Probe) (DispatchResult, error) {
 	var result DispatchResult
 	if s.reader {
 		return result, ErrDenied
@@ -110,12 +126,47 @@ func (s *Store) Dispatch(ctx context.Context, principal string, p Plan, adapters
 	if err != nil {
 		return result, err
 	}
+	// Receipt recovery uses the complete authorized plan. Only new work is
+	// filtered, including the binding list used by PostgreSQL before LIMIT.
+	if p.RequireDesk || probe != nil {
+		ready := make([]Binding, 0, len(p.Bindings))
+		for _, b := range p.Bindings {
+			if ctx.Err() != nil {
+				return result, ctx.Err()
+			}
+			var unavailable error
+			if p.RequireDesk {
+				_, unavailable = s.workspace(p.Project, b.Actor, s.cfg.Projects[p.Project][b.Actor], false, nil)
+			}
+			if unavailable == nil && probe != nil {
+				limited, cancel := context.WithTimeout(ctx, 2*time.Second)
+				unavailable = probe(limited, p.Project, b)
+				if unavailable == nil {
+					unavailable = limited.Err()
+				}
+				cancel()
+			}
+			if ctx.Err() != nil {
+				return result, ctx.Err()
+			}
+			if unavailable != nil {
+				delete(bindings, bindingKey{b.Actor, b.Kind, b.Subject})
+				result.Unavailable = append(result.Unavailable, b)
+				continue
+			}
+			ready = append(ready, b)
+		}
+		p.Bindings = ready
+	}
 	now := s.now()
 	for _, a := range p.Audits {
+		if bindings[bindingKey{a.Actor, "documentation", a.ID}] == nil {
+			continue
+		}
 		period := int64(a.EverySeconds)
 		slot := now.Unix() / period
 		id := fmt.Sprintf("audit-%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%d/%d", p.Project, a.ID, period, slot))))[:38]
-		req := Request{Action: "issue", Project: p.Project, ID: id, Key: id, Kind: "documentation", Target: a.Actor, Subject: a.ID,
+		req := Request{reportThread: reportThread(p.Project, a.Actor, "documentation", a.ID, a.ID), Action: "issue", Project: p.Project, ID: id, Key: id, Kind: "documentation", Target: a.Actor, Subject: a.ID,
 			Expected: "Review local order counts and overdue work", Deadline: time.Unix((slot+1)*period, 0).UTC()}
 		r, e := s.Do(ctx, principal, req)
 		if e != nil {
@@ -135,6 +186,9 @@ func (s *Store) Dispatch(ctx context.Context, principal string, p Plan, adapters
 		for len(pending) > 0 && adapter == nil {
 			task := pending[0]
 			pending = pending[1:]
+			if bindings[bindingKey{task.Actor, task.Kind, task.Subject}] == nil {
+				continue
+			}
 			job, adapter, e = s.reservePeriodic(ctx, p, task, bindings)
 			if e != nil {
 				return result, e

@@ -842,6 +842,7 @@ export interface components {
                 target: components["schemas"]["OperationIdentifier"];
                 /** Format: date-time */
                 deadline: string;
+                reportThread?: string;
             }[];
             modules: {
                 id: components["schemas"]["OperationIdentifier"];

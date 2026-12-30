@@ -1,5 +1,6 @@
 {
   "uid": -1,
+  "requireDesk": true,
   "project": "site",
   "supervisor": "supervisor",
   "bindings": [

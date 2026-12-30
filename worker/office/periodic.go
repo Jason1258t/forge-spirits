@@ -105,7 +105,8 @@ func (s *Store) reservePeriodic(ctx context.Context, p Plan, task Periodic, bind
 	// Issue and reserve together. A crash cannot leave a queued periodic
 	// action for a later plan which has revoked the schedule.
 	o, err := x.issue(Request{
-		ID: fmt.Sprintf("%s%016x", prefix, x.at.Unix()), Kind: task.Kind, Subject: task.Subject,
+		reportThread: reportThread(p.Project, task.Actor, task.Kind, task.Subject, task.ID),
+		ID:           fmt.Sprintf("%s%016x", prefix, x.at.Unix()), Kind: task.Kind, Subject: task.Subject,
 		Target: task.Actor, Deadline: x.at.Add(period), Expected: expected + " (" + task.ID + ")",
 	})
 	if err != nil {
