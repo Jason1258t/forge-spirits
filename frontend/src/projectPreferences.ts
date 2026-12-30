@@ -146,7 +146,11 @@ export function useProjectPreferences(page: Page) {
     sort: local.sort,
   }
   const migrate =
-    revision === '1' &&
+    revision &&
+    prefs.sort === 'manual' &&
+    !prefs.home &&
+    !prefs.order.length &&
+    !prefs.favorites.length &&
     (previous.home || previous.order.length || previous.favorites.length || previous.sort === 'recent')
       ? () => save(previous)
       : undefined

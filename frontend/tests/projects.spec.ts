@@ -180,7 +180,8 @@ test('перетаскивание · отпускание с исходными
 
 test('Настройки · перенос, потеря ответа и конфликт со вторым устройством', async ({ page }) => {
   const writes: string[] = []
-  let revision = 1,
+  // A restored empty list may already have a revision.
+  let revision = 8,
     favorite = false,
     home = false
   await page.addInitScript(() =>
@@ -204,12 +205,12 @@ test('Настройки · перенос, потеря ответа и кон�
           home: 'b',
           sort: 'manual',
         })
-        revision = 2
+        revision = 9
         favorite = true
         home = true
         return r.abort('failed')
       }
-      revision = 3
+      revision = 10
       home = false
       return r.fulfill({ status: 412, json: { code: 'revision_conflict' } })
     }
@@ -218,10 +219,10 @@ test('Настройки · перенос, потеря ответа и кон�
         projectId: 'a',
         name: 'Alpha',
         favorite,
-        position: revision > 1 ? 1 : undefined,
+        position: revision > 8 ? 1 : undefined,
         lastActivityAt: '2026-03-15T12:00:00Z',
       },
-      { projectId: 'b', name: 'Beta', isDefault: home, position: revision > 1 ? 0 : undefined },
+      { projectId: 'b', name: 'Beta', isDefault: home, position: revision > 8 ? 0 : undefined },
     ]
     return r.fulfill({
       json: path.endsWith('/projects')
@@ -236,13 +237,14 @@ test('Настройки · перенос, потеря ответа и кон�
   await button(page, /Перенести настройки/).click()
   await expect(button(page, 'Снять выбор по умолчанию · Beta')).toBeEnabled()
   await expect(rows(page)).toHaveText(['Beta', 'Alpha'])
+  await expect(button(page, /Перенести настройки/)).toHaveCount(0)
   await expect(page.getByText('Требуется сверка', { exact: false })).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await button(page, 'Убрать из избранного · Alpha').click()
   await expect(page.getByText(/на другом устройстве/)).toBeVisible()
   await expect(button(page, 'Убрать из избранного · Alpha')).toBeEnabled()
   await expect(button(page, 'Сделать проектом по умолчанию · Beta')).toBeEnabled()
-  expect(writes).toEqual(['"1"', '"2"'])
+  expect(writes).toEqual(['"8"', '"9"'])
 
   await page.route('**/api/v1/projects', (r) => r.fulfill({ status: 403, json: { code: 'forbidden' } }))
   await page.keyboard.press('Escape')
