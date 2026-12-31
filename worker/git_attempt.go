@@ -59,6 +59,9 @@ func (s *Supervisor) launch(ctx context.Context, w *Worker, a *attempt, grant t.
 		prompt += "- " + criterion + "\n"
 	}
 	prompt += executionBrief(card)
+	if p.HasTranscript() {
+		prompt += "\nВ конце работы, если это совместимо с форматом результата задачи, отправь короткое обычное текстовое сообщение исполнителя: что сделано, какие проверки действительно выполнены, какие ограничения или ошибки остались. Не выдавай скрытые рассуждения, секреты, непроверенные утверждения и не запускай дополнительные инструменты только ради отчёта. Это сообщение не заменяет требуемые файлы и проверки.\n"
+	}
 	// Persist the launch boundary first. Losing the process handle after this
 	// point is never permission to start the same harness a second time.
 	if grant.Fence == "" || time.Until(grant.ValidUntil) <= 5*time.Second || !time.Now().Before(a.Due) {
@@ -205,6 +208,10 @@ func (a *attempt) gitReport() st.Report {
 	c := a.Claim
 	report := st.Report{ProjectID: c.ProjectID, AttemptID: c.AttemptID, ReportID: a.Outcome.ReportID, Verification: "failed", Artifacts: []st.Object{}, Receipts: []st.Receipt{}}
 	report.Summary = fmt.Sprintf("Git %s, task %s revision %d, isolation %s, result %s", a.Git.Commit, c.TaskID, c.ExpectedRevision, a.Git.Isolation, r.Reason)
+	switch r.Diagnostic {
+	case runner.GatewayCallDeadline, runner.HarnessDeadline, runner.ContractorExit, runner.OutputValidation:
+		report.Summary += ", diagnostic " + string(r.Diagnostic)
+	}
 	if r.CheckFailure != "" {
 		report.Summary += ", " + r.CheckFailure
 	}

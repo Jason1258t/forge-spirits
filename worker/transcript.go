@@ -160,7 +160,11 @@ func (t *transcript) parse(b []byte) {
 			if p.Time.End == 0 {
 				phase = "streaming"
 			}
-			t.put("OpenCode", p.SessionID, p.ID, "message", p.Text, phase)
+			id := p.ID
+			if id == "" {
+				id = p.PartID
+			}
+			t.put("OpenCode", p.SessionID, id, "message", p.Text, phase)
 		}
 	case "final":
 		// DeepSeek repeats fragments in the final snapshot. Only expose

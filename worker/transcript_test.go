@@ -24,7 +24,7 @@ func TestNativeTranscriptReplay(t *testing.T) {
 	const fixture = `#!/bin/sh
 echo '{"type":"text","part":{"id":"m","type":"text","text":"Начало"}}'
 echo '{"type":"tool_use","part":{"id":"c","type":"tool","tool":"write","state":{"status":"completed","output":"CANARY"}}}'
-echo '{"type":"text","part":{"id":"m","type":"text","text":"Готово","time":{"end":1}}}'
+echo '{"type":"text","part":{"partID":"m","type":"text","text":"Готово","time":{"end":1}}}'
 echo '{"type":"text","part":{"id":"m","type":"text","text":"Готово","time":{"end":1}}}'
 echo '{"type":"text","part":{"id":"n","type":"text","text":"password=CANARY","time":{"end":4}}}'
 echo '{"type":"reasoning","text":"CANARY"}'

@@ -28,6 +28,9 @@ test('рабочая область, смена попытки, файлы и п
   await shot(p, 'attempt')
   await btn(p, 'Отчёт').click()
   await expect(p.getByRole('region', { name: 'Проверка пакета' })).toContainText('Ошибка')
+  await expect(p.getByRole('region', { name: 'Сообщение исполнителя' })).toContainText(
+    'Проверяю порядок ответов при быстром вводе.',
+  )
   await p.getByText('API каталога товаров').click()
   await expect(btn(p, 'Изменить')).toBeDisabled()
   await expect(btn(p, 'Изменить')).toHaveAccessibleDescription(/Завершённую задачу нельзя изменить/)

@@ -22,7 +22,7 @@ class ReleaseTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.public = self.root / "key.pub"
-        key = self.root / "key"
+        key = self.key = self.root / "key"
         ssh("-q", "-t", "ed25519", "-N", "", "-f", key)
         self.pin = ssh("-lf", self.public, "-E", "sha256").decode().split()[1]
         rows = []
@@ -53,6 +53,27 @@ class ReleaseTest(unittest.TestCase):
         self.sums.write_bytes(self.sums.read_bytes()[::-1])
         with self.assertRaisesRegex(ValueError, "signature"):
             self.verify()
+
+    def resign(self, rows):
+        self.sums.write_text("".join(rows))
+        (self.root / "SHA256SUMS.sig").unlink()
+        ssh("-Y", "sign", "-f", self.key, "-n", "forge-spirits-v1-test", self.sums)
+
+    def test_signed_linux_only(self):
+        rows = self.sums.read_text().splitlines(keepends=True)
+        self.resign([rows[1]])
+        hashes = self.verify()
+        self.assertEqual(list(hashes), [kit["filename"](SOURCE, TARGET)])
+        kit["copy_checked"](self.root / next(iter(hashes)), next(iter(hashes.values())), None)
+
+    def test_reject_incomplete_or_extra_platforms_even_signed(self):
+        mac, linux = self.sums.read_text().splitlines(keepends=True)
+        for rows in ([mac], [linux, linux], [linux, mac], [mac, linux, linux], [],
+                     [linux.replace(SOURCE, "2" * 40)]):
+            with self.subTest(rows=rows):
+                self.resign(rows)
+                with self.assertRaises(ValueError):
+                    self.verify()
 
     def test_untrusted_key(self):
         self.pin = "SHA256:other"

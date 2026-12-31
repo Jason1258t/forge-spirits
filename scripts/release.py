@@ -1,4 +1,4 @@
-"""Verify an exact pair of Forge Spirits archives, or unpack one to a new directory."""
+"""Verify the signed Linux release (or a historical dual-platform kit), or unpack one archive."""
 import argparse
 import hashlib
 import os
@@ -51,9 +51,12 @@ def verify_signature(folder, source, public, fingerprint, purpose):
     raw = regular(folder / "SHA256SUMS", 4096).read_bytes()
     signature = regular(folder / "SHA256SUMS.sig", 4096).read_bytes()
     verify_bytes(raw, signature, public, fingerprint, PRINCIPAL, purpose)
-    names = [filename(source, t) for t in TARGETS]
     entries = raw.decode("ascii").splitlines()
-    require(len(entries) == len(names), "expected two platform archives")
+    # Official kits from 1.1.17 sign Linux alone. Keep verification of earlier
+    # signed two-platform releases exact, including the original ordering.
+    require(len(entries) in (1, 2), "expected Linux-only or historical dual-platform archive list")
+    targets = ("linux-amd64",) if len(entries) == 1 else TARGETS
+    names = [filename(source, t) for t in targets]
     hashes = {}
     for entry, name in zip(entries, names):
         require(re.fullmatch(r"[a-f0-9]{64}  " + re.escape(name), entry), "incorrect candidate or platform")
@@ -149,6 +152,7 @@ def main():
         hashes = verify_signature(options.folder, options.source, options.key, options.fingerprint, options.purpose)
         if options.extract:
             name = filename(options.source, options.extract)
+            require(name in hashes, "requested platform is not included in the signed kit")
             prepare(options.folder, options.source, options.extract, hashes[name], options.releases)
         else:
             for name, digest in hashes.items():

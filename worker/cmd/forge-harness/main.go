@@ -21,6 +21,9 @@ import (
 	"time"
 )
 
+var errSessionDeadline = errors.New("harness session deadline")
+var errGatewayCallDeadline = errors.New("gateway call deadline")
+
 func main() {
 	if e := run(); e != nil {
 		var limit *gateway.Limit
@@ -33,10 +36,24 @@ func main() {
 				_ = f.Close()
 			}
 		}
+		recordDeadlineDiagnostic(e, limit)
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}
 }
+
+// Only fixed, trusted error identities reach the nonce-bound parent receipt.
+func recordDeadlineDiagnostic(err error, limit *gateway.Limit) {
+	if limit != nil {
+		return
+	}
+	if errors.Is(err, errGatewayCallDeadline) {
+		preflight.RecordGatewayCallDeadline()
+	} else if errors.Is(err, errSessionDeadline) {
+		preflight.RecordDeadline()
+	}
+}
+
 func run() error {
 	path := flag.String("db", "", "connection library path")
 	catalog := flag.Bool("require-catalog", false, "require catalog confirmation for saved route before launch")
@@ -83,6 +100,7 @@ func run() error {
 	defer lib.Close()
 	prepareCtx, finishPrepare := context.WithDeadline(ctx, started.Add(*timeout))
 	err = lib.PrepareLaunch(prepareCtx, *profile, strings.Split(*routes, ","))
+	err = ownDeadline(prepareCtx, err)
 	finishPrepare()
 	if err != nil {
 		return err
@@ -109,6 +127,7 @@ func run() error {
 		if *catalog {
 			probeCtx, cancel := context.WithDeadline(ctx, started.Add(*timeout))
 			plan, e = lib.ListedPlan(probeCtx, route)
+			e = ownDeadline(probeCtx, e)
 			cancel()
 			if e != nil {
 				return e
@@ -149,7 +168,7 @@ func run() error {
 	ctx, cancel := context.WithDeadline(ctx, started.Add(*timeout))
 	defer cancel()
 	if err := ctx.Err(); err != nil {
-		return err
+		return ownDeadline(ctx, err)
 	}
 	if *analyticsPath != "" && (*analyticsPath == *summary || *path == *summary || *analyticsPath == *path) {
 		return errors.New("separate library, analytics and summary paths required")
@@ -179,7 +198,7 @@ func run() error {
 	}
 	prompt, err := read(os.Stdin)
 	if err != nil {
-		return err
+		return ownDeadline(ctx, err)
 	}
 	skills := map[string]string{}
 	if *skill != "" {
@@ -221,6 +240,7 @@ func run() error {
 	// The relay serializes observations across all routes, including failover.
 	var calls int64
 	var refusal atomic.Pointer[gateway.Limit]
+	var callDeadline atomic.Bool
 	observe := func(o gateway.Observation) {
 		o.Origin = *origin
 		calls++
@@ -230,6 +250,9 @@ func run() error {
 			// after a truncated response or a provider error inside HTTP 200.
 			terminal := !o.Fallback
 			if terminal {
+				if o.OwnCallDeadline() {
+					callDeadline.Store(true)
+				}
 				if limit := o.Limit(); limit != nil {
 					limit.Calls = calls
 					refusal.Store(limit)
@@ -290,12 +313,18 @@ func run() error {
 	}
 	adapter := harness.NewAdapter(cfg)
 	err = adapter.Run(session, prompt, os.Stdout, os.Stderr)
+	// Capture the state at adapter return, not after relay/analytics cleanup.
+	// An unrelated subordinate deadline is not the whole-session deadline.
+	err = ownDeadline(ctx, err)
 	if cfg.Isolate {
 		err = errors.Join(err, sandboxchildren.Collect())
 	}
 	relay.Close()
 	if limit := refusal.Load(); limit != nil {
 		return limit
+	}
+	if callDeadline.Load() {
+		return errors.Join(errGatewayCallDeadline, err)
 	}
 	if context.Cause(session) == budgetErr {
 		return errors.Join(budgetErr, err)
@@ -305,6 +334,15 @@ func run() error {
 	}
 	if err == nil {
 		err = ctx.Err()
+	}
+	return err
+}
+
+// ownDeadline preserves the original error and only annotates an expired
+// harness-owned context when the failure itself contains that deadline.
+func ownDeadline(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+		return errors.Join(err, errSessionDeadline)
 	}
 	return err
 }
