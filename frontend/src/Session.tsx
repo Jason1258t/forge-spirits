@@ -18,7 +18,7 @@ import {
 import { api } from './api'
 import { TaskText } from './TaskText'
 import { merge, normalize, tokens, useStream } from './stream'
-import { active, clock, Connection, ErrorBox, Loading, phases, reflectPointer, Spirit } from './ui'
+import { active, clock, Connection, ErrorBox, Loading, phases, Spirit } from './ui'
 import type { Attempt, Line, S } from './types'
 import s from './style.module.css'
 const Dots = lazy(() => import('./Dots'))
@@ -327,7 +327,7 @@ function Transcript({
           <ArrowDown />К последнему
         </button>
       )}
-      <footer className={s.footer} onPointerMove={reflectPointer}>
+      <footer className={s.footer}>
         <span role="status" className={s.flex} data-color={playing ? 'iris' : 'muted'}>
           {playing && (
             <Suspense fallback={null}>
