@@ -236,3 +236,39 @@ func (u *Update) Activate() error {
 	}
 	return Sync(s.root)
 }
+
+// Attach installs an initial v2 snapshot beside a CLI-owned repo. The caller
+// holds the registrar lock and TaskService idle fence, and has checked either
+// the staged work.git or the exact work.git left by this same operation.
+// Never expose PENDING in the destination: ordinary registration recovery
+// cannot verify an import and must not be able to activate it.
+func (s Snapshot) Attach(dir string, resumeWork bool) error {
+	pending, err := Pending(s.root)
+	if err != nil || s.Legacy() || pending.id != s.id {
+		return ErrInvalid
+	}
+	for _, name := range []string{"READY", "PENDING"} {
+		if _, e := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(e) {
+			return ErrInvalid
+		}
+	}
+	if !resumeWork {
+		if err = installNew(filepath.Join(s.root, "work.git"), filepath.Join(dir, "work.git")); err != nil {
+			return err
+		}
+	}
+	next := Snapshot{root: dir, id: s.id}
+	if err = installNew(s.Directory(), next.Directory()); err != nil && (!resumeWork || !os.IsExist(err)) {
+		return err
+	}
+	if next.load() != nil {
+		return ErrInvalid
+	}
+	if err = Sync(dir); err != nil {
+		return err
+	}
+	if err = installNew(filepath.Join(s.root, "PENDING"), filepath.Join(dir, "READY")); err != nil {
+		return err
+	}
+	return Sync(dir)
+}

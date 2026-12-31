@@ -143,3 +143,64 @@ func TestRejectTampering(t *testing.T) {
 		})
 	}
 }
+
+func TestAttachInterrupted(t *testing.T) {
+	for _, step := range []string{"work", "profile", "tampered", "collision"} {
+		t.Run(step, func(t *testing.T) {
+			dir, stage := t.TempDir(), t.TempDir()
+			check(t, os.Chmod(dir, 0700))
+			check(t, os.Chmod(stage, 0700))
+			raw := []byte(`{"revision":1}`)
+			b := Bundle{Receipt: raw, Contractor: raw, Delivery: raw, Dispatch: raw, Roster: raw}
+			check(t, Prepare(stage, b))
+			first, err := Pending(stage)
+			check(t, err)
+			work := filepath.Join(dir, "work.git")
+			check(t, os.Mkdir(work, 0700))
+			if step == "collision" {
+				check(t, os.Mkdir(filepath.Join(stage, "work.git"), 0700))
+				if err = first.Attach(dir, false); err == nil {
+					t.Fatal("overwrote existing bare directory")
+				}
+				if _, err = Open(dir); !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if step != "work" {
+				dest := filepath.Join(dir, filepath.Base(first.Directory()))
+				check(t, installNew(first.Directory(), dest))
+				if step == "tampered" {
+					check(t, os.WriteFile(filepath.Join(dest, "roster.json"), []byte("{}"), 0600))
+				}
+			}
+			if _, err = Open(dir); !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			retry := t.TempDir()
+			check(t, os.Chmod(retry, 0700))
+			check(t, Prepare(retry, b))
+			pending, err := Pending(retry)
+			check(t, err)
+			err = pending.Attach(dir, true)
+			if step == "tampered" {
+				if !errors.Is(err, ErrInvalid) {
+					t.Fatal("corrupt snapshot accepted", err)
+				}
+				if _, err = Open(dir); !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				return
+			}
+			check(t, err)
+			ready, err := Open(dir)
+			check(t, err)
+			if ready.id != first.id || !ready.Current() {
+				t.Fatal("wrong snapshot")
+			}
+			if err = pending.Attach(dir, true); err == nil {
+				t.Fatal("replaced READY")
+			}
+		})
+	}
+}

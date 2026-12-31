@@ -69,14 +69,21 @@ func (w *Worker) pendingDeliveries(ctx context.Context, project string) ([]Deliv
 		w.mu.Unlock()
 		return nil, t.ErrUnavailable
 	}
+	w.mu.Unlock()
+
+	// ProjectRoot can wait on another SQLite writer. Resolve the profile and
+	// catalog without stalling status or commands, then snapshot live state.
 	binding, err := w.projectBinding(ctx, project)
 	if err != nil {
-		w.mu.Unlock()
 		return nil, err
 	}
 	if binding.gate == nil {
-		w.mu.Unlock()
 		return nil, ErrForbidden
+	}
+	w.mu.Lock()
+	if ctx.Err() != nil || w.fault != nil || w.stopping {
+		w.mu.Unlock()
+		return nil, t.ErrUnavailable
 	}
 	reads := make(map[*attempt]deliveryRead)
 	for _, a := range w.durable.Attempts {
@@ -133,14 +140,16 @@ func (w *Worker) pendingDeliveries(ctx context.Context, project string) ([]Deliv
 		valid[a] = r.Grant.ValidUntil
 	}
 
+	// Resolve afresh after I/O: a replaced binding cannot authorize the
+	// original attempt. Compare its proof and live owner under the mutex.
+	binding, err = w.projectBinding(ctx, project)
+	if err != nil {
+		return nil, err
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if ctx.Err() != nil || w.fault != nil || w.stopping {
 		return nil, t.ErrUnavailable
-	}
-	binding, err = w.projectBinding(ctx, project)
-	if err != nil {
-		return nil, err
 	}
 	if binding.gate == nil {
 		return nil, ErrForbidden

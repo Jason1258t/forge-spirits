@@ -41,13 +41,14 @@ type preset struct {
 	EnvAllow     []string            `json:"envAllow"`
 }
 type policy struct {
-	Hosts        []string          `json:"hosts"`
-	Aliases      map[string]string `json:"aliases"`
-	Harness      string            `json:"harness"`
-	Verify       string            `json:"verify"`
-	Analytics    string            `json:"analytics"`
-	Summary      string            `json:"summary"`
-	Environments []preset          `json:"environments"`
+	Imports      map[string]importPin `json:"imports,omitempty"`
+	Hosts        []string             `json:"hosts"`
+	Aliases      map[string]string    `json:"aliases"`
+	Harness      string               `json:"harness"`
+	Verify       string               `json:"verify"`
+	Analytics    string               `json:"analytics"`
+	Summary      string               `json:"summary"`
+	Environments []preset             `json:"environments"`
 }
 type input struct {
 	AccessID     string   `json:"accessId,omitempty"`
@@ -248,7 +249,15 @@ func (s *Store) Connect(ctx context.Context, actor, key string, body map[string]
 		if !privateDirectory(dir) {
 			return nil, ts.ErrState
 		}
+		if _, approved := s.cfg.Imports[in.ProjectID]; approved {
+			if _, err := os.Lstat(filepath.Join(dir, "READY")); os.IsNotExist(err) {
+				return s.attach(ctx, dir, in, token, intent)
+			}
+		}
 	} else if errors.Is(e, os.ErrNotExist) {
+		if _, reserved := s.cfg.Imports[in.ProjectID]; reserved {
+			return nil, ts.ErrState
+		}
 		if _, err := s.tasks.ProjectRoot(ctx, in.ProjectID); !errors.Is(err, sql.ErrNoRows) {
 			if err != nil {
 				return nil, err
@@ -300,6 +309,14 @@ func (s *Store) Connect(ctx context.Context, actor, key string, body map[string]
 	}
 	if e != nil || registrationAt(selected, &rec) != nil || rec.Profile.ProjectID != in.ProjectID || !commitID.MatchString(rec.Profile.Commit) {
 		return nil, ts.ErrState
+	}
+	// Import receipts are scoped to the original principal and key. Never
+	// resume them as ordinary pending registrations, even after policy removal.
+	if pending || prior == "" || rec.Key != token {
+		pin, err := projectprofile.Intent(s.root, importKey(rec.Key))
+		if err != nil || pin != "" {
+			return nil, ts.ErrState
+		}
 	}
 	if !pending && rec.Profile.Revision > 1 {
 		if prior == "" {

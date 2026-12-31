@@ -197,6 +197,9 @@ envAllow: [FORGE_FIXTURE_TOKEN]
 		if cmd := call("delivery", "pending", "other"); cmd.Run() == nil || cmd.ProcessState.ExitCode() != 4 {
 			t.Fatal("foreign project accepted")
 		}
+		if crashDir == "" {
+			testPendingContention(t, call)
+		}
 		if string(cli("delivery", "pending", "site")) != "[]" {
 			t.Fatal("unexpected pending deliveries")
 		}
@@ -529,4 +532,39 @@ envAllow: [FORGE_FIXTURE_TOKEN]
 	if e = server.Wait(); e != nil {
 		t.Fatal(e)
 	}
+}
+
+// Use the compiled CLI and a separate daemon. A socket timeout also exits 3,
+// so require a reply before the server deadline and verify the JSON envelope.
+func testPendingContention(t *testing.T, call func(...string) *exec.Cmd) {
+	t.Helper()
+	cfg, err := config.Load(os.Getenv("FS_CONFIG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", cfg.Tasks.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lock, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if _, err = lock.ExecContext(t.Context(), "BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+	defer lock.ExecContext(context.Background(), "ROLLBACK")
+	cmd := call("delivery", "pending", "site")
+	start := time.Now()
+	out, err := cmd.Output()
+	elapsed := time.Since(start)
+	var r reply
+	if err == nil || cmd.ProcessState.ExitCode() != 3 || elapsed >= 5*time.Second ||
+		json.Unmarshal(out, &r) != nil || r.OK || r.Error == nil || r.Error.Code != "unavailable" ||
+		!r.Error.Retryable || len(r.Data) != 0 {
+		t.Fatalf("locked catalog after %v: %s %v", elapsed, out, err)
+	}
+	t.Logf("locked catalog returned retryable unavailable in %v", elapsed)
 }

@@ -82,23 +82,25 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return b.data.Write(p)
 }
 
-func snapshot(ctx context.Context, dir, source, protocol, branch string, access *gitremote.Access) (string, error) {
+func runGit(ctx context.Context, dir, protocol string, args ...string) (string, error) {
 	// No ambient credentials, proxy, filters, hooks, submodules or redirects.
-	git := func(args ...string) (string, error) {
-		args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false", "-c", "credential.helper=", "-c", "core.fsmonitor=false", "-c", "transfer.fsckObjects=true"}, args...)
-		cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
-		cmd.Dir = dir
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=" + protocol, "LANG=C"}
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-		cmd.WaitDelay = time.Second
-		var out limitedBuffer
-		cmd.Stdout = &out
-		if err := cmd.Run(); err != nil {
-			return "", ts.ErrUnavailable
-		}
-		return strings.TrimSuffix(out.data.String(), "\n"), nil
+	args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false", "-c", "credential.helper=", "-c", "core.fsmonitor=false", "-c", "transfer.fsckObjects=true"}, args...)
+	cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=" + protocol, "LANG=C"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	var out limitedBuffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return "", ts.ErrUnavailable
 	}
+	return strings.TrimSuffix(out.data.String(), "\n"), nil
+}
+
+func snapshot(ctx context.Context, dir, source, protocol, branch string, access *gitremote.Access) (string, error) {
+	git := func(args ...string) (string, error) { return runGit(ctx, dir, protocol, args...) }
 	if _, e := git("check-ref-format", "refs/heads/"+branch); e != nil {
 		return "", ts.ErrInvalidRequest
 	}

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,8 @@ import (
 	"unicode/utf8"
 
 	t "forge.local/contracts/taskservice/v1"
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 type Store struct {
@@ -38,6 +40,8 @@ var id = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 var ErrDependency = t.ErrInvalidDependency
 var ErrInvalid = t.ErrInvalidRequest
 
+const busyMillis = 3000
+
 func Open(path string) (*Store, error) {
 	dsn := ""
 	if path != ":memory:" {
@@ -49,7 +53,7 @@ func Open(path string) (*Store, error) {
 	} else {
 		dsn = "file:tasks-" + rand.Text() + "?mode=memory&cache=shared&"
 	}
-	db, e := sql.Open("sqlite", dsn+"_txlock=immediate&_pragma=busy_timeout(3000)")
+	db, e := sql.Open("sqlite", dsn+"_txlock=immediate&_pragma=busy_timeout("+strconv.Itoa(busyMillis)+")")
 	if e != nil {
 		return nil, e
 	}
@@ -476,7 +480,40 @@ func (s *subscription) Next(ctx context.Context) (out t.Change, e error) {
 
 // ProjectRoot is local metadata, deliberately absent from the shared Catalog.
 func (s *Store) ProjectRoot(ctx context.Context, id string) (string, error) {
+	// Waiting for the single connection can itself consume most of a request.
+	// SQLite's busy handler can outlive context cancellation. Bound it on
+	// this connection only, without shortening the budget for later writes.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		left := time.Until(deadline).Milliseconds()
+		if left <= 0 {
+			return "", context.DeadlineExceeded
+		}
+		if left < busyMillis {
+			defer func() {
+				if _, e := conn.ExecContext(context.Background(), "PRAGMA busy_timeout="+strconv.Itoa(busyMillis)); e != nil {
+					// Never recycle a connection with an unknown busy policy.
+					_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+				}
+			}()
+			if _, err = conn.ExecContext(ctx, "PRAGMA busy_timeout="+strconv.FormatInt(left, 10)); err != nil {
+				return "", err
+			}
+		}
+	}
 	var root string
-	err := s.db.QueryRowContext(ctx, "SELECT root FROM projects WHERE id=?", id).Scan(&root)
+	err = conn.QueryRowContext(ctx, "SELECT root FROM projects WHERE id=?", id).Scan(&root)
+	var cause *sqlite.Error
+	if errors.As(err, &cause) {
+		// Extended result codes retain the primary code in the low byte.
+		switch cause.Code() & 0xff {
+		case sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED:
+			return "", t.ErrUnavailable
+		}
+	}
 	return root, err
 }
