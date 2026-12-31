@@ -2,7 +2,9 @@ package worker
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	st "forge.local/contracts/storage/v1"
 	ts "forge.local/contracts/taskservice/v1"
+	"forge.local/worker/tasksqlite"
 )
 
 type alteredReports struct{ st.TaskReports }
@@ -200,5 +203,91 @@ func TestDeliveryPendingCatalog(t *testing.T) {
 	f.w.ports.Tasks = &transientRoot{TaskService: tasks, root: t.TempDir()}
 	if _, err := f.w.Local(t.Context(), q); !errors.Is(err, ErrForbidden) {
 		t.Fatal("wrong root", err)
+	}
+}
+
+// Exercise the actual SQLite adapter on both sides of the external evidence check.
+type lockedProjectRoot struct {
+	ts.TaskService
+	source  *tasksqlite.Store
+	tx      *sql.Conn
+	step    int
+	entered chan error
+	busy    error
+}
+
+func (s *lockedProjectRoot) ProjectRoot(ctx context.Context, id string) (string, error) {
+	s.step--
+	if s.step == 0 {
+		_, err := s.tx.ExecContext(ctx, "BEGIN EXCLUSIVE")
+		s.entered <- err
+		if err != nil {
+			return "", err
+		}
+	}
+	root, err := s.source.ProjectRoot(ctx, id)
+	if s.step == 0 {
+		s.busy = err
+	}
+	return root, err
+}
+
+func TestDeliveryPendingSQLiteContention(t *testing.T) {
+	for i, phase := range []string{"beforeEvidence", "afterEvidence"} {
+		t.Run(phase, func(t *testing.T) {
+			f := pendingDelivery(t, testGate{"pinned", func(context.Context, [4]string) ([]st.Receipt, error) { return nil, nil }})
+			path := filepath.Join(filepath.Dir(f.w.supervisor.contractor.Repository), "tasks")
+			db, err := tasksqlite.Open(path)
+			must(t, err)
+			defer db.Close()
+			other, err := sql.Open("sqlite", path)
+			must(t, err)
+			defer other.Close()
+			ctx := t.Context()
+			lock, err := other.Conn(ctx)
+			must(t, err)
+			defer lock.Close()
+			q := Request{Version: 1, WorkerID: "home", Op: "delivery pending", Args: []string{"site"}}
+			initial, err := f.w.Local(ctx, q)
+			must(t, err)
+			expected := initial.([]DeliveryCandidate)
+			if len(expected) != 1 {
+				t.Fatal("missing initial candidate")
+			}
+			original := f.w.ports.Tasks
+			roots := &lockedProjectRoot{TaskService: original, source: db, tx: lock, step: i + 1, entered: make(chan error, 1)}
+			f.w.ports.Tasks = roots
+			defer func() { f.w.ports.Tasks = original }()
+			start := f.w.Status()
+			done := make(chan struct{})
+			var reply any
+			var failed error
+			go func() { defer close(done); reply, failed = f.w.Local(ctx, q) }()
+			select {
+			case err := <-roots.entered:
+				must(t, err)
+			case <-done:
+				t.Fatal("root read skipped", failed)
+			case <-time.After(5 * time.Second):
+				t.Fatal("lock timing")
+			}
+			now := time.Now()
+			current := f.w.Status()
+			elapsed := time.Since(now)
+			<-done
+			if current != start || elapsed > time.Second {
+				t.Errorf("status blocked or changed during root read: %s", elapsed)
+			}
+			if !errors.Is(roots.busy, ts.ErrUnavailable) || !errors.Is(failed, ts.ErrUnavailable) || reply != nil && len(reply.([]DeliveryCandidate)) != 0 {
+				t.Errorf("locked project: root=%v delivery=%v want unavailable with no candidates", roots.busy, failed)
+			}
+			_, err = lock.ExecContext(ctx, "ROLLBACK")
+			must(t, err)
+			restored, err := f.w.Local(ctx, q)
+			must(t, err)
+			if !slices.Equal(restored.([]DeliveryCandidate), expected) || f.w.Status() != start || f.remote.calls != 0 {
+				t.Fatal("side effect during contention")
+			}
+		})
 	}
 }
