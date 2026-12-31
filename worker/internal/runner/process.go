@@ -125,6 +125,7 @@ func isolated(dir, home string, argv []string) ([]string, error) {
 }
 
 var errHarnessDeadline = errors.New("harness_deadline")
+var errGatewayCallDeadline = errors.New("gateway_call_deadline")
 
 type transcriptKey struct{}
 
@@ -215,6 +216,9 @@ func (p Profile) invoke(ctx context.Context, dir, home string, argv []string, st
 	if token != "" && errors.As(e, &exit) && exit.ExitCode() == 1 {
 		if preflight.Matches(home, token) {
 			return preflight.ErrLibraryNotPrivate
+		}
+		if preflight.MatchesGatewayCallDeadline(home, token) {
+			return errGatewayCallDeadline
 		}
 		if preflight.MatchesDeadline(home, token) {
 			return errHarnessDeadline

@@ -83,3 +83,30 @@ func TestDeadlineReceiptBoundToInvocation(t *testing.T) {
 		t.Fatal("symlink receipt accepted")
 	}
 }
+
+func TestGatewayCallDeadlineReceiptBoundToInvocation(t *testing.T) {
+	home := t.TempDir()
+	token := strings.Repeat("c", 32)
+	t.Setenv(TokenEnv, token)
+	t.Setenv("HOME", home)
+	RecordGatewayCallDeadline()
+	if !MatchesGatewayCallDeadline(home, token) || Matches(home, token) || MatchesDeadline(home, token) || MatchesGatewayCallDeadline(home, strings.Repeat("d", 32)) {
+		t.Fatal("incorrect invocation or category")
+	}
+	path := filepath.Join(home, gatewayDeadlineFile)
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if MatchesGatewayCallDeadline(home, token) {
+		t.Fatal("public receipt accepted")
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(path, filepath.Join(home, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if MatchesGatewayCallDeadline(home, token) {
+		t.Fatal("hardlinked receipt accepted")
+	}
+}

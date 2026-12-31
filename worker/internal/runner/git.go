@@ -38,9 +38,10 @@ type Result struct {
 type Diagnostic string
 
 const (
-	HarnessDeadline  Diagnostic = "harness_deadline"
-	ContractorExit   Diagnostic = "contractor_exit"
-	OutputValidation Diagnostic = "output_validation"
+	HarnessDeadline     Diagnostic = "harness_deadline"
+	GatewayCallDeadline Diagnostic = "gateway_call_deadline"
+	ContractorExit      Diagnostic = "contractor_exit"
+	OutputValidation    Diagnostic = "output_validation"
 )
 
 type checkout struct{ root, dir string }
@@ -161,6 +162,8 @@ func (p Profile) execute(ctx context.Context, root string, task []byte, confirm 
 			} else if errors.Is(err, preflight.ErrLibraryNotPrivate) {
 				r.Reason = preflight.LibraryNotPrivate
 				r.Diagnostic = ""
+			} else if errors.Is(err, errGatewayCallDeadline) {
+				r.Diagnostic = GatewayCallDeadline
 			} else if errors.Is(err, errHarnessDeadline) {
 				r.Diagnostic = HarnessDeadline
 			}

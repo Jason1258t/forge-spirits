@@ -22,6 +22,7 @@ import (
 )
 
 var errSessionDeadline = errors.New("harness session deadline")
+var errGatewayCallDeadline = errors.New("gateway call deadline")
 
 func main() {
 	if e := run(); e != nil {
@@ -35,13 +36,24 @@ func main() {
 				_ = f.Close()
 			}
 		}
-		if limit == nil && errors.Is(e, errSessionDeadline) {
-			preflight.RecordDeadline()
-		}
+		recordDeadlineDiagnostic(e, limit)
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}
 }
+
+// Only fixed, trusted error identities reach the nonce-bound parent receipt.
+func recordDeadlineDiagnostic(err error, limit *gateway.Limit) {
+	if limit != nil {
+		return
+	}
+	if errors.Is(err, errGatewayCallDeadline) {
+		preflight.RecordGatewayCallDeadline()
+	} else if errors.Is(err, errSessionDeadline) {
+		preflight.RecordDeadline()
+	}
+}
+
 func run() error {
 	path := flag.String("db", "", "connection library path")
 	catalog := flag.Bool("require-catalog", false, "require catalog confirmation for saved route before launch")
@@ -228,6 +240,7 @@ func run() error {
 	// The relay serializes observations across all routes, including failover.
 	var calls int64
 	var refusal atomic.Pointer[gateway.Limit]
+	var callDeadline atomic.Bool
 	observe := func(o gateway.Observation) {
 		o.Origin = *origin
 		calls++
@@ -237,6 +250,9 @@ func run() error {
 			// after a truncated response or a provider error inside HTTP 200.
 			terminal := !o.Fallback
 			if terminal {
+				if o.OwnCallDeadline() {
+					callDeadline.Store(true)
+				}
 				if limit := o.Limit(); limit != nil {
 					limit.Calls = calls
 					refusal.Store(limit)
@@ -306,6 +322,9 @@ func run() error {
 	relay.Close()
 	if limit := refusal.Load(); limit != nil {
 		return limit
+	}
+	if callDeadline.Load() {
+		return errors.Join(errGatewayCallDeadline, err)
 	}
 	if context.Cause(session) == budgetErr {
 		return errors.Join(budgetErr, err)

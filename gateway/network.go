@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -174,8 +175,19 @@ type Observation struct {
 	target                                          [32]byte
 	observed                                        time.Time
 	reason                                          string
+	relayDeadline                                   bool
 	delay                                           time.Duration
 }
+
+// OwnCallDeadline reports confirmed expiry of the relay's own per-call
+// deadline on an unresolved upstream effect. Parent cancellation/deadlines,
+// response text and elapsed time cannot set it.
+func (o Observation) OwnCallDeadline() bool { return o.relayDeadline }
+
+var errRelayCallDeadline = errors.New("relay call deadline")
+
+const relayCallTimeout = 5 * time.Minute
+
 type Relay struct {
 	BaseURL, Token string
 	server         *http.Server
@@ -254,6 +266,11 @@ func (l *Library) StartRouteRelay(ctx context.Context, r Route, plan []Connectio
 }
 
 func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool []string, limit int64, observe func(Observation), stop func()) (*Relay, error) {
+	return startRelayWithCallTimeout(ctx, routes, steps, pool, limit, observe, stop, relayCallTimeout)
+}
+
+// Keep the production deadline fixed; tests use a short local fixture budget.
+func startRelayWithCallTimeout(ctx context.Context, routes []Connection, steps StepPlan, pool []string, limit int64, observe func(Observation), stop func(), callTimeout time.Duration) (*Relay, error) {
 	if len(routes) == 0 || limit < 1 {
 		return nil, ErrInvalid
 	}
@@ -403,7 +420,7 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 		portable := !child && first && advisorCount > 1 && statelessRequest(b)
 		first = false
 		logical := rand.Text()
-		callCtx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		callCtx, cancel := context.WithTimeoutCause(r.Context(), callTimeout, errRelayCallDeadline)
 		defer cancel()
 		var res *http.Response
 		var obs Observation
@@ -418,6 +435,7 @@ func startRelay(ctx context.Context, routes []Connection, steps StepPlan, pool [
 				switch callCtx.Err() {
 				case context.DeadlineExceeded:
 					obs.reason = "deadline_exceeded"
+					obs.relayDeadline = context.Cause(callCtx) == errRelayCallDeadline
 				case context.Canceled:
 					obs.reason = "canceled"
 				}

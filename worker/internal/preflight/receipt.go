@@ -14,6 +14,7 @@ const TokenEnv = "FS_PREFLIGHT_TOKEN"
 const LibraryNotPrivate = "library_not_private"
 const file = "library-not-private"
 const deadlineFile = "harness-deadline"
+const gatewayDeadlineFile = "relay-call-deadline"
 
 var ErrLibraryNotPrivate = errors.New(LibraryNotPrivate)
 
@@ -24,6 +25,10 @@ func Record() { record(file) }
 // RecordDeadline confirms the trusted harness observed its own deadline.
 // It carries no stderr, model guess, prompt or authorization to retry.
 func RecordDeadline() { record(deadlineFile) }
+
+// RecordGatewayCallDeadline carries only a confirmed relay-owned call expiry.
+// It cannot authorize retry, failover or infer a provider-side outcome.
+func RecordGatewayCallDeadline() { record(gatewayDeadlineFile) }
 
 func record(name string) {
 	token := os.Getenv(TokenEnv)
@@ -44,6 +49,9 @@ func record(name string) {
 func Matches(home, token string) bool { return matches(home, token, file) }
 
 func MatchesDeadline(home, token string) bool { return matches(home, token, deadlineFile) }
+func MatchesGatewayCallDeadline(home, token string) bool {
+	return matches(home, token, gatewayDeadlineFile)
+}
 
 func matches(home, token, name string) bool {
 	if len(token) != 32 {

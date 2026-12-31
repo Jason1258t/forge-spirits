@@ -194,3 +194,30 @@ func TestInvalidLimitReceipt(t *testing.T) {
 		t.Fatal("lost preflight refusal")
 	}
 }
+
+// A trusted harness fixture writes the invocation's token. A counterfeit CLI
+// receipt with no token cannot claim a relay timeout, nor can a non-harness.
+func TestGatewayCallDeadlineDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		name, binary, body string
+		want               Diagnostic
+	}{
+		{"matched receipt", "forge-harness", `umask 077; printf '%s' "$FS_PREFLIGHT_TOKEN" > "$HOME/relay-call-deadline"; exit 1`, GatewayCallDeadline},
+		{"forged receipt", "forge-harness", `umask 077; printf '%032d' 0 > "$HOME/relay-call-deadline"; exit 1`, ContractorExit},
+		{"other executable", "other", `umask 077; printf '%032d' 0 > "$HOME/relay-call-deadline"; exit 1`, ContractorExit},
+		{"ordinary text", "forge-harness", `echo gateway_call_deadline >&2; exit 1`, ContractorExit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := fixture(t)
+			bin := filepath.Join(t.TempDir(), tc.binary)
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+tc.body+"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			p.Argv = []string{bin}
+			r := p.Execute(t.Context(), t.TempDir(), []byte("fixture"))
+			if r.Reason != "contractor_failed" || r.Diagnostic != tc.want || r.Limit != nil || r.SHA256 != "" || r.Seal != "" {
+				t.Fatal(r)
+			}
+		})
+	}
+}

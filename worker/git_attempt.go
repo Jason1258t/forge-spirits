@@ -206,7 +206,7 @@ func (a *attempt) gitReport() st.Report {
 	report := st.Report{ProjectID: c.ProjectID, AttemptID: c.AttemptID, ReportID: a.Outcome.ReportID, Verification: "failed", Artifacts: []st.Object{}, Receipts: []st.Receipt{}}
 	report.Summary = fmt.Sprintf("Git %s, task %s revision %d, isolation %s, result %s", a.Git.Commit, c.TaskID, c.ExpectedRevision, a.Git.Isolation, r.Reason)
 	switch r.Diagnostic {
-	case runner.HarnessDeadline, runner.ContractorExit, runner.OutputValidation:
+	case runner.GatewayCallDeadline, runner.HarnessDeadline, runner.ContractorExit, runner.OutputValidation:
 		report.Summary += ", diagnostic " + string(r.Diagnostic)
 	}
 	if r.CheckFailure != "" {

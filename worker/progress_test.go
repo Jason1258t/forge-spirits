@@ -212,3 +212,18 @@ func TestHarnessDeadlineGuidanceAndReport(t *testing.T) {
 		t.Fatal("diagnostic concealed cancellation")
 	}
 }
+
+func TestGatewayCallDeadlineProgress(t *testing.T) {
+	a := &attempt{Git: &gitJob{Result: runner.Result{Reason: "contractor_failed", Diagnostic: runner.GatewayCallDeadline}}}
+	text := a.resultText()
+	if !strings.Contains(text, "одного запроса") || !strings.Contains(text, "Исход запроса не подтверждён") || !strings.Contains(text, "Автоматический повтор не разрешён") {
+		t.Fatal(text)
+	}
+	if got := a.gitReport().Summary; !strings.Contains(got, "result contractor_failed, diagnostic gateway_call_deadline") {
+		t.Fatal(got)
+	}
+	a.Cancel = true
+	if !strings.Contains(a.resultText(), "отмены") {
+		t.Fatal("diagnostic concealed cancellation")
+	}
+}
