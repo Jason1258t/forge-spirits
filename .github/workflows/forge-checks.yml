@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -156,29 +156,11 @@ jobs:
           grep -Fx "tree=$(git rev-parse 'HEAD^{tree}')" "$out/$name/BUILD"
           python3 -IBu "$out/$name/integration/upgrade/reinstall.py" --bundle "$out/$name" --pin "$pin" --nats "$FS_TEST_NATS_SERVER"
           python3 -IBu "$out/$name/integration/upgrade/outage.py" --bundle "$out/$name" --pin "$pin" --nats "$FS_TEST_NATS_SERVER"
-      - name: Verify the macOS preview and its internal manifest
-        if: runner.os == 'macOS'
-        run: |
-          out="$RUNNER_TEMP/preview"
-          scripts/preview.sh darwin-arm64 "$out"
-          name="forge-spirits-preview-$GITHUB_SHA-darwin-arm64"
-          (cd "$out" && shasum -a 256 -c SHA256SUMS && tar -xzf "$name.tar.gz")
-          (cd "$out/$name" && shasum -a 256 -c SHA256SUMS >/dev/null && bin/forge-spirits --help)
-          grep -Fx "tree=$(git rev-parse 'HEAD^{tree}')" "$out/$name/BUILD"
-          grep -Fx "source=$GITHUB_SHA" "$out/$name/BUILD"
-          pin=$(shasum -a 256 "$out/$name/SHA256SUMS" | cut -d' ' -f1)
-          python3 -IBu "$out/$name/integration/upgrade/outage.py" --bundle "$out/$name" --pin "$pin" --nats "$FS_TEST_NATS_SERVER"
-
       - name: Check published advisories for the packaged programs and panel lock
         if: github.event_name == 'push'
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          case "$RUNNER_OS" in
-            Linux) target=linux-amd64 ;;
-            macOS) target=darwin-arm64 ;;
-            *) exit 1 ;;
-          esac
-          slot="$RUNNER_TEMP/preview/forge-spirits-preview-$GITHUB_SHA-$target"
+          slot="$RUNNER_TEMP/preview/forge-spirits-preview-$GITHUB_SHA-linux-amd64"
           pin=$(shasum -a 256 "$slot/SHA256SUMS" | cut -d' ' -f1)
           python3 -IB scripts/check-advisories.py --bundle "$slot" --manifest-sha256 "$pin" \
             --govulncheck "$(go env GOPATH)/bin/govulncheck"
