@@ -16,7 +16,6 @@ import { orderedProjects, type ProjectPreferences } from './projectPreferences'
 import c from './projects.module.css'
 import { api } from './api'
 import { demo, type S } from './types'
-import { reflectPointer } from './ui'
 import s from './style.module.css'
 
 type Project = S['Project']
@@ -181,7 +180,7 @@ export function ProjectMenu({
         <ChevronDown />
       </button>
       {open && (
-        <div className={s.projectPopup} onPointerMove={reflectPointer} role="group" aria-label="Проекты">
+        <div className={s.projectPopup} role="group" aria-label="Проекты">
           {confirm && project ? (
             <>
               <strong>Перенести «{project.name}» в архив?</strong>

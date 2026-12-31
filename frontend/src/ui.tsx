@@ -1,5 +1,5 @@
 import spirit from './agent.svg?no-inline'
-import { useEffect, useRef, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import {
   AlertCircle,
   ChevronDown,
@@ -194,12 +194,6 @@ export function Select({
     </label>
   )
 }
-export function reflectPointer({ currentTarget, clientX, pointerType }: PointerEvent<HTMLElement>) {
-  if (pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  const { left, width } = currentTarget.getBoundingClientRect()
-  currentTarget.style.setProperty('--light-x', ((clientX - left) * 100) / width + '%')
-}
-
 export function Modal({
   title,
   children,
@@ -218,7 +212,6 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      onPointerMove={reflectPointer}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault()

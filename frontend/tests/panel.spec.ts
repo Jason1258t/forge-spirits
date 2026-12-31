@@ -7,6 +7,15 @@ const shot = async (p: Page, name: string) => {
   await p.mouse.move(0, 0)
   await p.screenshot({ path: 'screenshots/' + name + '.png', animations: 'disabled' })
 }
+test('фон строки статуса не следует за курсором', async ({ page }) => {
+  await page.goto('/')
+  const footer = page.locator('footer')
+  const background = () => footer.evaluate((el) => getComputedStyle(el).backgroundImage)
+  await footer.hover({ position: { x: 16, y: 16 } })
+  const initial = await background()
+  await footer.hover()
+  expect(await background()).toBe(initial)
+})
 test('рабочая область, смена попытки, файлы и подтверждения', async ({ page: p }) => {
   await p.goto('/')
   await expect(p.getByText('Выполняет команду')).toBeVisible()

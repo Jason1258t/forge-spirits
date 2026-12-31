@@ -737,7 +737,6 @@ pre {
   flex-shrink: 0;
   position: relative;
   padding-inline: 16px;
-  --reflection: 100px;
   box-shadow:
     var(--lift),
     inset 0 1px #ffffff0f;
@@ -775,11 +774,6 @@ dialog,
 .footer,
 select {
   --glass-surface:
-    radial-gradient(
-      ellipse var(--reflection, 230px) 140px at var(--light-x, 12%) 0,
-      var(--sheen),
-      transparent
-    ),
     linear-gradient(125deg, var(--activity), transparent 42%, #ffffff06 86%, #ffffff0c), var(--glass);
 }
 dialog,
