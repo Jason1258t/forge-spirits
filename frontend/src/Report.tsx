@@ -2,6 +2,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { api } from './api'
 import { pullRequestUrl } from './repository'
+import { completedMessage } from './sessionMessage'
+import { TaskText } from './TaskText'
 import type { Attempt, S, Task } from './types'
 import { Badge, ErrorBox, Loading, phases } from './ui'
 import s from './style.module.css'
@@ -74,6 +76,41 @@ function Receipt({ item }: { item: S['Receipt'] }) {
   )
 }
 
+function ExecutorMessage({ a, id }: { a: Attempt; id: string }) {
+  const query = useQuery({
+    queryKey: ['report-session', a.workerId, a.projectId, a.attemptId, a.generation, a.reportId, id],
+    queryFn: async () => {
+      const session = await api.session(a.workerId, id)
+      return {
+        message: completedMessage(session, a, id),
+        truncated: session.truncated,
+        gap: session.lines.some((l) => l.eventId === 'transcript-gap'),
+      }
+    },
+    gcTime: 0,
+  })
+  if (query.error) return <ErrorBox error={query.error} retry={query.refetch} />
+  if (!query.data) return <Loading />
+  const { message, truncated, gap } = query.data
+  return (
+    <div>
+      {message ? (
+        <>
+          <small>{message.agent || 'Исполнитель'} · последнее завершённое сообщение</small>
+          <TaskText text={message.text} />
+        </>
+      ) : (
+        <p data-color="muted">
+          Завершённое текстовое сообщение не сохранено. Результат попытки смотрите ниже.
+        </p>
+      )}
+      {(truncated || gap) && (
+        <small role="status">История неполная; часть сообщений могла не сохраниться.</small>
+      )}
+    </div>
+  )
+}
+
 export function Report({ a, task }: { a: Attempt; task: Task }) {
   const {
     data: r,
@@ -105,6 +142,15 @@ export function Report({ a, task }: { a: Attempt; task: Task }) {
           {a.status === 'delivering' ? 'Предварительный отчёт' : 'Отчёт'} · {r.reportId}
         </code>
       </div>
+      <section className={s.reportGroup} aria-label="Сообщение исполнителя">
+        <h2>Сообщение исполнителя</h2>
+        <small>Текст исполнителя, не подтверждение проверки или доставки.</small>
+        {a.sessionIds.length ? (
+          [...new Set(a.sessionIds)].map((id) => <ExecutorMessage key={id} a={a} id={id} />)
+        ) : (
+          <p data-color="muted">У попытки нет сохранённой сессии.</p>
+        )}
+      </section>
       <section className={s.reportGroup} aria-label="Проверка пакета">
         <div className={s.between}>
           <h2>Проверка пакета</h2>

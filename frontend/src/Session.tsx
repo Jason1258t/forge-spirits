@@ -291,10 +291,13 @@ function Transcript({
           </button>
         </div>
       )}
-      {!live &&
-        session.lines.some((l) => l.eventId === 'harness') &&
-        !session.lines.some((l) => l.kind === 'message' || l.kind === 'tool') && (
-          <small>Для этой попытки сохранены только этапы выполнения.</small>
+      {session.lines.some((l) => l.eventId === 'harness' || l.kind === 'tool') &&
+        !session.lines.some((l) => l.kind === 'message') && (
+          <small>
+            {live
+              ? 'Текстовое сообщение исполнителя пока не получено.'
+              : 'Текстовые сообщения исполнителя не сохранены. События инструментов и итог проверки доступны отдельно.'}
+          </small>
         )}
       {(session.truncated || restored) && (
         <small role="status">
