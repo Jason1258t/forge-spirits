@@ -21,6 +21,8 @@ import (
 	"time"
 )
 
+var errSessionDeadline = errors.New("harness session deadline")
+
 func main() {
 	if e := run(); e != nil {
 		var limit *gateway.Limit
@@ -32,6 +34,9 @@ func main() {
 				_ = f.Sync()
 				_ = f.Close()
 			}
+		}
+		if limit == nil && errors.Is(e, errSessionDeadline) {
+			preflight.RecordDeadline()
 		}
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
@@ -83,6 +88,7 @@ func run() error {
 	defer lib.Close()
 	prepareCtx, finishPrepare := context.WithDeadline(ctx, started.Add(*timeout))
 	err = lib.PrepareLaunch(prepareCtx, *profile, strings.Split(*routes, ","))
+	err = ownDeadline(prepareCtx, err)
 	finishPrepare()
 	if err != nil {
 		return err
@@ -109,6 +115,7 @@ func run() error {
 		if *catalog {
 			probeCtx, cancel := context.WithDeadline(ctx, started.Add(*timeout))
 			plan, e = lib.ListedPlan(probeCtx, route)
+			e = ownDeadline(probeCtx, e)
 			cancel()
 			if e != nil {
 				return e
@@ -149,7 +156,7 @@ func run() error {
 	ctx, cancel := context.WithDeadline(ctx, started.Add(*timeout))
 	defer cancel()
 	if err := ctx.Err(); err != nil {
-		return err
+		return ownDeadline(ctx, err)
 	}
 	if *analyticsPath != "" && (*analyticsPath == *summary || *path == *summary || *analyticsPath == *path) {
 		return errors.New("separate library, analytics and summary paths required")
@@ -179,7 +186,7 @@ func run() error {
 	}
 	prompt, err := read(os.Stdin)
 	if err != nil {
-		return err
+		return ownDeadline(ctx, err)
 	}
 	skills := map[string]string{}
 	if *skill != "" {
@@ -290,6 +297,9 @@ func run() error {
 	}
 	adapter := harness.NewAdapter(cfg)
 	err = adapter.Run(session, prompt, os.Stdout, os.Stderr)
+	// Capture the state at adapter return, not after relay/analytics cleanup.
+	// An unrelated subordinate deadline is not the whole-session deadline.
+	err = ownDeadline(ctx, err)
 	if cfg.Isolate {
 		err = errors.Join(err, sandboxchildren.Collect())
 	}
@@ -305,6 +315,15 @@ func run() error {
 	}
 	if err == nil {
 		err = ctx.Err()
+	}
+	return err
+}
+
+// ownDeadline preserves the original error and only annotates an expired
+// harness-owned context when the failure itself contains that deadline.
+func ownDeadline(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+		return errors.Join(err, errSessionDeadline)
 	}
 	return err
 }

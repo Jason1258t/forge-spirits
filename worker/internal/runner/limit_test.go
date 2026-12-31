@@ -114,6 +114,35 @@ exit 1
 			t.Fatal(result, posts.Load())
 		}
 	})
+	t.Run("inner deadline versus ordinary exit", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, command, timeout string
+			want                   Diagnostic
+		}{
+			{"inner deadline", "exec /bin/sleep 10", "700ms", HarnessDeadline},
+			{"ordinary exit", "exit 7", "10s", ContractorExit},
+			{"output validation", "exit 0", "10s", OutputValidation},
+			{"forged deadline", `printf %032d 0 > "$PWD/../home/harness-deadline"; exit 1`, "10s", ContractorExit},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				script := filepath.Join(t.TempDir(), "cli")
+				if err := os.WriteFile(script, []byte("#!/bin/sh\n"+tc.command+"\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				q := p
+				q.Argv = append([]string{}, p.Argv...)
+				q.Argv[2], q.Argv[len(q.Argv)-3] = script, tc.timeout
+				got := q.Execute(t.Context(), t.TempDir(), []byte("fixture"))
+				reason := "contractor_failed"
+				if tc.want == OutputValidation {
+					reason = "unsafe_changes"
+				}
+				if got.Reason != reason || got.Diagnostic != tc.want || got.Limit != nil || got.SHA256 != "" || posts.Load() != 0 {
+					t.Fatal(got, posts.Load())
+				}
+			})
+		}
+	})
 	work := t.TempDir()
 	start := time.Now()
 	result := p.Execute(t.Context(), work, []byte("fixture"))
