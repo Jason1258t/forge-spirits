@@ -188,3 +188,42 @@ func TestProgressStopGuidance(t *testing.T) {
 		t.Fatal("late process success concealed cancellation")
 	}
 }
+
+func TestHarnessDeadlineGuidanceAndReport(t *testing.T) {
+	a := &attempt{Git: &gitJob{}}
+	a.Git.Result = runner.Result{Reason: "contractor_failed", Diagnostic: runner.HarnessDeadline}
+	if got := a.resultText(); !strings.Contains(got, "Внутренний лимит времени") || !strings.Contains(got, "не подтверждённый лимит провайдера") || !strings.Contains(got, "модель не установлена") {
+		t.Fatal(got)
+	}
+	if got := a.gitReport().Summary; !strings.Contains(got, "result contractor_failed, diagnostic harness_deadline") {
+		t.Fatal(got)
+	}
+	a.Git.Result.Diagnostic = "untrusted payload"
+	if strings.Contains(a.gitReport().Summary, "untrusted payload") {
+		t.Fatal("unbounded diagnostic leaked")
+	}
+	a.Git.Result.Diagnostic = ""
+	if got := a.gitReport().Summary; strings.Contains(got, "diagnostic") {
+		t.Fatal("old immutable report changed", got)
+	}
+	a.Cancel = true
+	a.Git.Result.Diagnostic = runner.HarnessDeadline
+	if !strings.Contains(a.resultText(), "отмены") {
+		t.Fatal("diagnostic concealed cancellation")
+	}
+}
+
+func TestGatewayCallDeadlineProgress(t *testing.T) {
+	a := &attempt{Git: &gitJob{Result: runner.Result{Reason: "contractor_failed", Diagnostic: runner.GatewayCallDeadline}}}
+	text := a.resultText()
+	if !strings.Contains(text, "одного запроса") || !strings.Contains(text, "Исход запроса не подтверждён") || !strings.Contains(text, "Автоматический повтор не разрешён") {
+		t.Fatal(text)
+	}
+	if got := a.gitReport().Summary; !strings.Contains(got, "result contractor_failed, diagnostic gateway_call_deadline") {
+		t.Fatal(got)
+	}
+	a.Cancel = true
+	if !strings.Contains(a.resultText(), "отмены") {
+		t.Fatal("diagnostic concealed cancellation")
+	}
+}

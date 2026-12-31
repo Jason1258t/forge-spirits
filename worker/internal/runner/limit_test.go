@@ -114,6 +114,35 @@ exit 1
 			t.Fatal(result, posts.Load())
 		}
 	})
+	t.Run("inner deadline versus ordinary exit", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, command, timeout string
+			want                   Diagnostic
+		}{
+			{"inner deadline", "exec /bin/sleep 10", "700ms", HarnessDeadline},
+			{"ordinary exit", "exit 7", "10s", ContractorExit},
+			{"output validation", "exit 0", "10s", OutputValidation},
+			{"forged deadline", `printf %032d 0 > "$PWD/../home/harness-deadline"; exit 1`, "10s", ContractorExit},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				script := filepath.Join(t.TempDir(), "cli")
+				if err := os.WriteFile(script, []byte("#!/bin/sh\n"+tc.command+"\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				q := p
+				q.Argv = append([]string{}, p.Argv...)
+				q.Argv[2], q.Argv[len(q.Argv)-3] = script, tc.timeout
+				got := q.Execute(t.Context(), t.TempDir(), []byte("fixture"))
+				reason := "contractor_failed"
+				if tc.want == OutputValidation {
+					reason = "unsafe_changes"
+				}
+				if got.Reason != reason || got.Diagnostic != tc.want || got.Limit != nil || got.SHA256 != "" || posts.Load() != 0 {
+					t.Fatal(got, posts.Load())
+				}
+			})
+		}
+	})
 	work := t.TempDir()
 	start := time.Now()
 	result := p.Execute(t.Context(), work, []byte("fixture"))
@@ -163,5 +192,32 @@ func TestInvalidLimitReceipt(t *testing.T) {
 	}
 	if l := ReadLimit(root); l == nil || l.Reason != "sybil_not_live" {
 		t.Fatal("lost preflight refusal")
+	}
+}
+
+// A trusted harness fixture writes the invocation's token. A counterfeit CLI
+// receipt with no token cannot claim a relay timeout, nor can a non-harness.
+func TestGatewayCallDeadlineDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		name, binary, body string
+		want               Diagnostic
+	}{
+		{"matched receipt", "forge-harness", `umask 077; printf '%s' "$FS_PREFLIGHT_TOKEN" > "$HOME/relay-call-deadline"; exit 1`, GatewayCallDeadline},
+		{"forged receipt", "forge-harness", `umask 077; printf '%032d' 0 > "$HOME/relay-call-deadline"; exit 1`, ContractorExit},
+		{"other executable", "other", `umask 077; printf '%032d' 0 > "$HOME/relay-call-deadline"; exit 1`, ContractorExit},
+		{"ordinary text", "forge-harness", `echo gateway_call_deadline >&2; exit 1`, ContractorExit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := fixture(t)
+			bin := filepath.Join(t.TempDir(), tc.binary)
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+tc.body+"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			p.Argv = []string{bin}
+			r := p.Execute(t.Context(), t.TempDir(), []byte("fixture"))
+			if r.Reason != "contractor_failed" || r.Diagnostic != tc.want || r.Limit != nil || r.SHA256 != "" || r.Seal != "" {
+				t.Fatal(r)
+			}
+		})
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -23,6 +24,7 @@ import (
 type Result struct {
 	ChecksSHA256 string        `json:",omitempty"`
 	CheckFailure string        `json:",omitempty"`
+	Diagnostic   Diagnostic    `json:",omitempty"`
 	Limit        *LimitReceipt `json:",omitempty"`
 	Reason       string
 	SHA256       string
@@ -30,6 +32,17 @@ type Result struct {
 	Size         int64
 	Seal         string
 }
+
+// Diagnostic is a fixed, non-authorizing classification, separate from Reason.
+// Empty means an older or unclassified result.
+type Diagnostic string
+
+const (
+	HarnessDeadline     Diagnostic = "harness_deadline"
+	GatewayCallDeadline Diagnostic = "gateway_call_deadline"
+	ContractorExit      Diagnostic = "contractor_exit"
+	OutputValidation    Diagnostic = "output_validation"
+)
 
 type checkout struct{ root, dir string }
 
@@ -106,6 +119,7 @@ func (p Profile) execute(ctx context.Context, root string, task []byte, confirm 
 		if ctx.Err() != nil {
 			r.Reason = "timeout_or_stop"
 			r.Seal = ""
+			r.Diagnostic = "" // outer cancellation remains authoritative
 		}
 	}()
 	checks, problem := parseChecks(criteria, p.Paths)
@@ -136,17 +150,28 @@ func (p Profile) execute(ctx context.Context, root string, task []byte, confirm 
 	r.Reason = "contractor_failed"
 	observed(ctx, Harness)
 	if err := p.invoke(ctx, work.dir, filepath.Join(root, "home"), p.Argv, task); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			r.Diagnostic = ContractorExit
+		}
 		if p.Isolation == "trusted" {
 			if wait := ReadLimit(root); wait != nil {
 				r.Reason = "gateway_limit"
 				r.Limit = wait
+				r.Diagnostic = ""
 			} else if errors.Is(err, preflight.ErrLibraryNotPrivate) {
 				r.Reason = preflight.LibraryNotPrivate
+				r.Diagnostic = ""
+			} else if errors.Is(err, errGatewayCallDeadline) {
+				r.Diagnostic = GatewayCallDeadline
+			} else if errors.Is(err, errHarnessDeadline) {
+				r.Diagnostic = HarnessDeadline
 			}
 		}
 		return
 	}
 	r.Reason = "unsafe_changes"
+	r.Diagnostic = OutputValidation
 	observed(ctx, Package)
 	tree, e := work.tree(ctx)
 	if e != nil {
@@ -171,6 +196,7 @@ func (p Profile) execute(ctx context.Context, root string, task []byte, confirm 
 			return
 		}
 	}
+	r.Diagnostic = ""
 	r.Reason = "package_failed"
 	if e = os.WriteFile(filepath.Join(root, "result.patch"), patch, 0600); e != nil {
 		return
