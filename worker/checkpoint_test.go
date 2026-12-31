@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -113,7 +114,11 @@ func TestCheckpointSlowCommand(t *testing.T) {
 	must(t, err)
 	w, err := Open(t.Context(), cfg, Ports{})
 	must(t, err)
-	defer w.Close()
+	defer func() {
+		if w != nil {
+			w.Close()
+		}
+	}()
 	// Hold the only SQLite connection past the control deadline.
 	conn, err := w.state.Conn(t.Context())
 	must(t, err)
@@ -138,6 +143,29 @@ func TestCheckpointSlowCommand(t *testing.T) {
 	}
 	if _, e := w.Apply(Command{ID: "resume", Action: "resume", Actor: "local"}, true, nil); !errors.Is(e, ts.ErrUnknown) {
 		t.Fatal("resume despite unresolved checkpoint")
+	}
+	// A real checkpoint deadline is returned by Run, which serve propagates
+	// to its process owner. This proves one exit mechanism, not the cause of
+	// a historical production timeout. No command is replayed to recover.
+	if err = conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err = w.Run(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("worker exit after timed-out checkpoint: %v", err)
+	}
+	old := w.Status()
+	w.Close()
+	w, err = Open(t.Context(), cfg, Ports{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := w.Status(); status.Epoch == old.Epoch || status.Paused || status.Active != 0 || status.Reserved != 0 {
+		t.Fatalf("uncommitted pause or work replayed after restart: %+v", status)
+	}
+	if receipt := w.Lookup("slow"); receipt.Phase != "unknown" || receipt.Reason != "not_found" {
+		t.Fatalf("unexpected receipt for pause before commit: %+v", receipt)
 	}
 }
 
