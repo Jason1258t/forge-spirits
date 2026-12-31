@@ -50,6 +50,7 @@ type Worker struct {
 	supervisor      Supervisor
 	provisioner     Provisioner
 	fault           error
+	faultOrigin     checkpointOrigin // in-memory diagnostics only, under mu
 	control, events bool
 	stopping        bool
 	inspecting      bool
@@ -316,6 +317,10 @@ func (w *Worker) save() error {
 // prove absence of a commit. Quarantine this Worker on *any* failure and let
 // the next exclusive owner inspect SQLite after the writer is gone.
 func (w *Worker) saveCheckpoint(ctx context.Context) error {
+	return w.saveCheckpointFrom(ctx, checkpointOrigin{source: "checkpoint", phase: "unspecified"})
+}
+
+func (w *Worker) saveCheckpointFrom(ctx context.Context, origin checkpointOrigin) error {
 	if w.fault != nil {
 		return w.fault
 	}
@@ -334,6 +339,7 @@ func (w *Worker) saveCheckpoint(ctx context.Context) error {
 	}
 	if err != nil {
 		w.fault = err
+		w.faultOrigin = origin
 		w.revision++
 		return err
 	}
@@ -368,6 +374,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		e := w.tick(op)
 		cancel()
 		ws.sync(ctx, &w.provisioner)
+		e = w.describeRunDeadline(e)
 		w.mu.Unlock()
 		if e != nil && ctx.Err() == nil {
 			return e

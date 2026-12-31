@@ -137,7 +137,7 @@ func (w *Worker) Apply(c Command, allowed bool, accepted func(Result)) (Result, 
 		}
 		r.Phase = "accepted"
 		w.durable.Commands[c.ID] = r
-		if e := w.saveCheckpoint(ctx); e != nil {
+		if e := w.saveCheckpointFrom(ctx, commandCheckpoint(c.ID, r.Phase)); e != nil {
 			return unknown()
 		}
 		if accepted != nil {
@@ -177,7 +177,7 @@ func (w *Worker) Apply(c Command, allowed bool, accepted func(Result)) (Result, 
 	}
 	r.Recorded = time.Now().UTC()
 	w.durable.Commands[c.ID] = r
-	if e := w.saveCheckpoint(ctx); e != nil {
+	if e := w.saveCheckpointFrom(ctx, commandCheckpoint(c.ID, r.Phase)); e != nil {
 		return unknown()
 	}
 	return r, nil

@@ -2,10 +2,13 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,6 +158,7 @@ func TestCheckpointSlowCommand(t *testing.T) {
 	if err = w.Run(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("worker exit after timed-out checkpoint: %v", err)
 	}
+	checkRunDeadline(t, err, w.epoch, "control_checkpoint", "accepted", "slow")
 	old := w.Status()
 	w.Close()
 	w, err = Open(t.Context(), cfg, Ports{})
@@ -166,6 +170,71 @@ func TestCheckpointSlowCommand(t *testing.T) {
 	}
 	if receipt := w.Lookup("slow"); receipt.Phase != "unknown" || receipt.Reason != "not_found" {
 		t.Fatalf("unexpected receipt for pause before commit: %+v", receipt)
+	}
+}
+
+// Timeout the second write after durable acceptance while holding the only
+// checkpoint connection. It is not safe to infer committed effect merely
+// from the phase included in the exit diagnostic.
+func TestCheckpointDeadlineOriginFinalWrite(t *testing.T) {
+	w, err := Open(t.Context(), demoFixture(t, t.TempDir()), Ports{})
+	must(t, err)
+	defer w.Close()
+	const id = "private-command-id-not-for-journal"
+	var held *sql.Conn
+	_, err = w.Apply(Command{ID: id, Action: "pause", Actor: "local"}, true, func(r Result) {
+		if r.Phase != "accepted" {
+			t.Fatalf("phase: %s", r.Phase)
+		}
+		held, err = w.state.Conn(t.Context())
+		must(t, err)
+	})
+	if held == nil {
+		t.Fatal("acceptance not reached")
+	}
+	defer held.Close()
+	if !errors.Is(err, ts.ErrUnknown) || w.Status().Paused || w.Lookup(id).Phase != "unknown" {
+		t.Fatalf("late write escaped quarantine: %v", err)
+	}
+	must(t, held.Close())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	err = w.Run(ctx)
+	checkRunDeadline(t, err, w.epoch, "control_checkpoint", "applied", id)
+}
+
+func checkRunDeadline(t *testing.T, err error, epoch, source, phase, id string) {
+	t.Helper()
+	var diagnostic *runDeadline
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &diagnostic) {
+		t.Fatalf("expected wrapped deadline: %v", err)
+	}
+	digest := "none"
+	if id != "" {
+		digest = fmt.Sprintf("%x", sha256.Sum256([]byte(id)))
+	}
+	if diagnostic.epoch != epoch || diagnostic.origin != (checkpointOrigin{source: source, phase: phase, commandSHA: digest}) {
+		t.Fatalf("diagnostic: %v", err)
+	}
+	if id != "" && strings.Contains(err.Error(), id) {
+		t.Fatal("raw command ID in diagnostic")
+	}
+}
+
+func TestRunDeadlineDoesNotAttributePriorCommand(t *testing.T) {
+	w := &Worker{epoch: "fixture-generation", faultOrigin: commandCheckpoint("prior-secret-key", "applied")}
+	cause := fmt.Errorf("private-source-detail: %w", context.DeadlineExceeded)
+	err := w.describeRunDeadline(cause)
+	checkRunDeadline(t, err, w.epoch, "tick", "none", "")
+	if strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "prior-secret-key") || !errors.Is(err, cause) {
+		t.Fatal("unsafe deadline wrapper", err)
+	}
+	w.fault = cause
+	w.faultOrigin = checkpointOrigin{source: "checkpoint", phase: "unspecified"}
+	checkRunDeadline(t, w.describeRunDeadline(cause), w.epoch, "checkpoint", "unspecified", "")
+	unrelated := errors.New("non-deadline")
+	if w.describeRunDeadline(unrelated) != unrelated {
+		t.Fatal("non-deadline changed")
 	}
 }
 

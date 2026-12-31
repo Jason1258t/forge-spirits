@@ -87,10 +87,10 @@ wait "$pid"
 
 Старая `applied`-квитанция подтверждает действие в своём поколении, но не режим нового процесса. Для разрешения новой операции сверяйте и квитанцию, и актуальные `epoch`, `paused`, состояние источника, резерв и попытки. `unknown`/`not_found` не подтверждают эффект; `interrupted_before_commit` означает незавершённое намерение. При недоступном источнике не возобновляйте выдачу. `resume` с отдельным ключом допускается только после подтверждения паузы и готовности текущего Worker. Перед продолжением также сверяйте его квитанцию и статус; не выводите успешное применение по одному сетевому ответу.
 
-Тайм-аут записи checkpoint помещает Worker в карантин до следующей исключительной сессии; `Run` возвращает ошибку, а `Close` ждёт завершения фоновой записи. Не удаляйте `state.db`, не запускайте параллельный Worker и не сбрасывайте резерв. Доказательство механизма выхода при дедлайне не устанавливает причину конкретного прежнего инцидента. Локальные проверки без внешних служб и модели:
+Тайм-аут записи checkpoint помещает Worker в карантин до следующей исключительной сессии; `Run` возвращает ошибку, а `Close` ждёт завершения фоновой записи. При выходе по deadline журнал содержит generation (`epoch`), источник `control_checkpoint`, `checkpoint` или независимый `tick`, запрошенную `checkpoint_phase` (например, `accepted` или `applied`) и полный SHA-256 исходного ID команды (`command_sha256`, для других источников `none`). Сырой ключ и тело запроса не выводятся. Отпечаток известного ключа можно сверить как SHA-256 его UTF-8 байтов без завершающего перевода строки. Фаза обозначает **попытку** записи, не факт commit; квитанция и новый status обязательны. Не удаляйте `state.db`, не запускайте параллельный Worker и не сбрасывайте резерв. Доказательство механизма выхода при дедлайне не устанавливает причину конкретного прежнего инцидента. Локальные проверки без внешних служб и модели:
 
 ```sh
-(cd worker && go test -race -count=1 -run '^(TestPauseUnknownReconciliation|TestCheckpointSlowCommand|TestCheckpointFullCommand|TestPauseConfirmedBeforeAdmission)$' ./cmd/forge-spirits .)
+(cd worker && go test -race -count=1 -run '^(TestPauseUnknownReconciliation|TestCheckpointSlowCommand|TestCheckpointDeadlineOriginFinalWrite|TestRunDeadlineDoesNotAttributePriorCommand|TestCheckpointFullCommand|TestPauseConfirmedBeforeAdmission)$' ./cmd/forge-spirits .)
 (cd backend && go test -race -count=1 -run '^TestLostReceiptRestart$' .)
 ```
 
